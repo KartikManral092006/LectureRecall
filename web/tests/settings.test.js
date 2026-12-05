@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readAuthSettings, readDatabaseUrl } from "../lib/settings.js";
+
+const validEnvironment = {
+  BETTER_AUTH_SECRET: "s".repeat(44),
+  BETTER_AUTH_URL: "http://localhost:3000",
+  GOOGLE_CLIENT_ID: "client-id.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "client-secret",
+};
+
+test("readAuthSettings returns every value when all are set", () => {
+  assert.deepEqual(readAuthSettings(validEnvironment), {
+    secret: "s".repeat(44),
+    baseUrl: "http://localhost:3000",
+    googleClientId: "client-id.apps.googleusercontent.com",
+    googleClientSecret: "client-secret",
+  });
+});
+
+test("readAuthSettings refuses a missing secret instead of using a default", () => {
+  const environment = { ...validEnvironment, BETTER_AUTH_SECRET: "" };
+
+  assert.throws(() => readAuthSettings(environment), /BETTER_AUTH_SECRET is not set/);
+});
+
+test("readAuthSettings refuses a short secret", () => {
+  const environment = { ...validEnvironment, BETTER_AUTH_SECRET: "too-short" };
+
+  assert.throws(() => readAuthSettings(environment), /at least 32 characters/);
+});
+
+test("readAuthSettings refuses placeholder Google credentials", () => {
+  const environment = { ...validEnvironment, GOOGLE_CLIENT_ID: "change-me" };
+
+  assert.throws(() => readAuthSettings(environment), /GOOGLE_CLIENT_ID is not set/);
+});
+
+test("readDatabaseUrl names the missing variable", () => {
+  assert.throws(() => readDatabaseUrl({}), /DATABASE_URL is not set/);
+});

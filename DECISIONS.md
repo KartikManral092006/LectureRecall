@@ -119,3 +119,98 @@ transcript text.
 - Alternatives: Jest or Vitest (richer mocking and watch mode, more setup), a separate
   `format:check` script.
 - Trade-off: `node --test` has fewer conveniences, so tests use small hand-written fakes.
+
+## 010: Better Auth for Google sign-in, with database sessions
+
+**Phase 1A, chosen by the owner.** Better Auth 1.7 runs inside the web app, stores users and
+sessions in our Postgres and handles the Google OAuth flow (state, PKCE, ID token checks).
+
+- Why: an actively maintained, free, open-source library that keeps student data in our database.
+- Alternatives: Arctic plus hand-written sessions (every line ours to explain, but every security
+  detail ours to get right); Clerk (fastest, but student emails live with a third party and our
+  users table must be synced); Auth.js, left out because v5 is still in beta and the project gets
+  only security fixes since the Better Auth team took it over in September 2025.
+- Sessions are rows in `sessions`, and the cookie holds only a signed random token. Signing out
+  deletes the row, so a copied cookie stops working at once (checked: 200 before sign-out, 401
+  after). A self-contained JWT session would stay valid until it expires.
+- Trade-off: one database read per request to check the session, and Better Auth's own table
+  conventions, mapped to our snake_case names in `web/lib/auth.js`.
+
+## 011: Integer ids everywhere
+
+**Phase 1A.** All ids are `integer` identity columns, replacing `bigint` from the Phase 0 draft of
+CLAUDE.md.
+
+- Why: Better Auth's numeric-id mode (`generateId: "serial"`) expects `integer` ids, and
+  node-postgres returns `bigint` as strings but `integer` as numbers. With integers, ids are plain
+  numbers in JavaScript. No table here will come near 2.1 billion rows.
+- Better Auth itself hands back `user.id` as a string, so `getCurrentUser()` converts it to a
+  number once and nothing else has to think about it.
+- Better Auth's schema check prints "Expected string but got int4" for `sessions.user_id` and
+  `accounts.user_id`. Its own generated SQL uses `integer` for those columns, and creating users and
+  sessions and looking them up worked, so the warning is cosmetic.
+- Trade-off: changing to bigint later would need a migration on every table.
+
+## 012: Embedding dimension comes from a setting, 768 for now
+
+**Phase 1A.** `chunk_embeddings.embedding` is `vector({{EMBEDDING_DIMENSIONS}})`. The migration
+runner fills the placeholder from `EMBEDDING_DIMENSIONS` (a whole number from 1 to 2000, the
+largest size pgvector can index) and refuses unknown placeholders.
+
+- Why 768: the embedding model is chosen in Phase 3A. The table stays empty until then, so if the
+  chosen model uses another size, one new migration (`ALTER COLUMN embedding TYPE
+  vector({{EMBEDDING_DIMENSIONS}})`) fixes it with nothing to convert.
+- Alternatives: an unsized `vector` column (any length fits, but nothing stops a mixed-up model
+  from writing the wrong size, and indexes need a fixed size); creating the table in Phase 3A
+  (the Phase 1A prompt asks for every table now).
+- Trade-off: the setting must match between the root `.env` and `web/.env.local`.
+
+## 013: Members can be added before their first sign-in
+
+**Phase 1A.** `npm run add-member` creates the user row if the email is new, with
+`email_verified = true`, then adds the membership. When that person signs in with Google, Better
+Auth links their Google identity to the existing row.
+
+- Why: teachers hand over a class list before anyone has signed in. Better Auth links a Google
+  sign-in to an existing row only when Google says the email is verified and the row is marked
+  verified, to stop someone pre-registering a victim's email with a password. Our rows have no
+  password or other credential, and there is no email sign-up, so the only way into them is
+  proving control of that Google account.
+- Alternative: a separate `course_invites` table keyed by email and turned into memberships at
+  first sign-in (no placeholder users, but one more table and a sign-in hook).
+- Trade-off: a typo in an email gives that address access. The placeholder name (the part before
+  the @) is replaced by the Google name at first sign-in.
+
+## 014: Real 403 pages with the experimental forbidden()
+
+**Phase 1A.** Course pages call Next.js `forbidden()`, which needs `experimental.authInterrupts`.
+
+- Why: it sends a real HTTP 403 and renders `app/forbidden.js`. Without it, a page can only show
+  a "no access" message with status 200, which the Phase 1A "Done when" rules out.
+- Trade-off: an experimental API may change in a later Next.js release. The decision of who may
+  see what lives in `lib/access.js`, so only `lib/course-access.js` would change.
+
+## 015: Open sign-in, membership decides what you see
+
+**Phase 1A.** Any Google account can sign in. It gets a `users` row and sees an empty course list
+with the message "Ask your teacher to add <email>".
+
+- Why: it matches the Phase 1A prompt and makes the second-account checkpoint possible.
+- Alternative: Better Auth's `disableSignUp`, so only emails added with `add-member` can sign in.
+  Fewer rows about strangers, which may suit the pilot better. Revisit in Phase 8.
+- Trade-off: anyone can create a row with their name, email and photo.
+
+## 016: Auth hardening choices
+
+**Phase 1A.**
+
+- `BETTER_AUTH_SECRET` is required and must be at least 32 characters. Without one, Better Auth
+  falls back to a publicly known default secret in development.
+- Stored Google tokens are encrypted (`encryptOAuthTokens`); we never call Google APIs, so they
+  are only a liability. Scopes are just `openid email profile`.
+- Telemetry is set off explicitly. `prompt: "select_account"` lets people choose which Google
+  account to use, which also makes testing with a second account easy.
+- Settings and the database pool are created on first use, not at import, so `next build` needs
+  no secrets and CI can build without them.
+- A malformed course id gets the same 403 as a course the user is not in, so responses do not
+  reveal which course ids exist.

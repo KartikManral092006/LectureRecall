@@ -55,3 +55,45 @@ npm run migrate (in web/)
 ```
 
 Running it again finds every file already recorded and applies nothing.
+
+## Phase 1A: sign-in and course access
+
+### Signing in with Google
+
+```
+browser: "Sign in with Google" (components/GoogleSignInButton.js)
+  -> POST /api/auth/sign-in/social {provider: "google", callbackURL: "/courses"}
+  -> Better Auth stores a random state and a PKCE verifier, sets a short-lived httpOnly
+     lecturerecall.state cookie, and answers with a Google URL
+  -> browser goes to Google, the person picks an account and agrees
+  -> Google redirects to /api/auth/callback/google?code=...&state=...
+  -> Better Auth checks the state, swaps the code for tokens, verifies the ID token,
+     finds or creates the users row, links the Google account (accounts row),
+     creates a sessions row and sets the lecturerecall.session_token cookie
+     (signed, httpOnly, SameSite=Lax)
+  -> browser lands on the callbackURL
+```
+
+### How a request proves who it is
+
+```
+GET /courses/7 with Cookie: lecturerecall.session_token=<token>.<signature>
+  -> getCurrentUser() (lib/current-user.js)
+       Better Auth checks the signature with BETTER_AUTH_SECRET,
+       looks the token up in sessions, rejects it if missing or expired,
+       returns the user (id converted to a number)
+  -> checkCourseAccess("7") (lib/access.js)
+       no user                        -> 401 (pages redirect to /sign-in?next=/courses/7)
+       id not a positive whole number -> 403
+       no course_members row          -> 403 (pages render app/forbidden.js)
+       membership found               -> allowed, with the course title, code and role
+```
+
+The browser never sends a user id or role; both come from the database on every request.
+Changing the URL to another course id changes only which membership row is looked up.
+
+### Adding courses and members
+
+`npm run create-course` inserts a course. `npm run add-member` finds or creates the user by email
+(lowercased, marked verified so the first Google sign-in links to it) and inserts or updates the
+membership row.

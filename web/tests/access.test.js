@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  NOT_A_MEMBER_MESSAGE,
+  SIGN_IN_REQUIRED_MESSAGE,
+  accessDeniedResponse,
+  canReviewQuizzes,
+  canViewCourse,
+  checkCourseAccess,
+  decideCourseAccess,
+  pageActionForAccess,
+  parseCourseId,
+} from "../lib/access.js";
+
+const student = { courseId: 7, code: "CS-OS", title: "Operating Systems", role: "student" };
+const teacher = { ...student, role: "teacher" };
+const signedInUser = { id: 3, name: "Asha", email: "asha@example.com" };
+
+function fakeDependencies({ user, memberships = {} }) {
+  const membershipLookups = [];
+  return {
+    membershipLookups,
+    getCurrentUser: async () => user,
+    findMembership: async (userId, courseId) => {
+      membershipLookups.push({ userId, courseId });
+      return memberships[`${userId}:${courseId}`] ?? null;
+    },
+  };
+}
+
+test("canViewCourse allows students and teachers", () => {
+  assert.equal(canViewCourse(student), true);
+  assert.equal(canViewCourse(teacher), true);
+});
+
+test("canViewCourse refuses when there is no membership", () => {
+  assert.equal(canViewCourse(null), false);
+});
+
+test("canViewCourse refuses an unknown role", () => {
+  assert.equal(canViewCourse({ ...student, role: "visitor" }), false);
+});
+
+test("canReviewQuizzes allows only teachers", () => {
+  assert.equal(canReviewQuizzes(teacher), true);
+  assert.equal(canReviewQuizzes(student), false);
+  assert.equal(canReviewQuizzes(null), false);
+});
+
+test("parseCourseId accepts positive whole numbers", () => {
+  assert.equal(parseCourseId("1"), 1);
+  assert.equal(parseCourseId("2147483647"), 2147483647);
+});
+
+test("parseCourseId rejects anything that is not a database id", () => {
+  for (const rawCourseId of ["0", "-1", "01", "1.5", "abc", "1;DROP", "", "2147483648", null]) {
+    assert.equal(parseCourseId(rawCourseId), null, `expected ${rawCourseId} to be rejected`);
+  }
+});
+
+test("decideCourseAccess asks a signed-out visitor to sign in", () => {
+  assert.deepEqual(decideCourseAccess(null, null), {
+    allowed: false,
+    status: 401,
+    message: SIGN_IN_REQUIRED_MESSAGE,
+  });
+});
+
+test("decideCourseAccess forbids a signed-in user who is not a member", () => {
+  assert.deepEqual(decideCourseAccess(signedInUser, null), {
+    allowed: false,
+    status: 403,
+    message: NOT_A_MEMBER_MESSAGE,
+  });
+});
+
+test("decideCourseAccess allows a member and returns their membership", () => {
+  const access = decideCourseAccess(signedInUser, student);
+
+  assert.equal(access.allowed, true);
+  assert.equal(access.membership, student);
+  assert.equal(access.user, signedInUser);
+});
+
+test("checkCourseAccess returns 401 without looking up memberships when signed out", async () => {
+  const dependencies = fakeDependencies({ user: null });
+
+  const access = await checkCourseAccess("7", dependencies);
+
+  assert.equal(access.status, 401);
+  assert.deepEqual(dependencies.membershipLookups, []);
+});
+
+test("checkCourseAccess returns 403 for a course the user does not belong to", async () => {
+  const dependencies = fakeDependencies({ user: signedInUser, memberships: { "3:7": student } });
+
+  const access = await checkCourseAccess("8", dependencies);
+
+  assert.equal(access.status, 403);
+  assert.deepEqual(dependencies.membershipLookups, [{ userId: 3, courseId: 8 }]);
+});
+
+test("checkCourseAccess allows a member of the course", async () => {
+  const dependencies = fakeDependencies({ user: signedInUser, memberships: { "3:7": teacher } });
+
+  const access = await checkCourseAccess("7", dependencies);
+
+  assert.equal(access.allowed, true);
+  assert.equal(access.membership.role, "teacher");
+});
+
+test("checkCourseAccess returns 403 for a malformed id without querying", async () => {
+  const dependencies = fakeDependencies({ user: signedInUser });
+
+  const access = await checkCourseAccess("7 OR 1=1", dependencies);
+
+  assert.equal(access.status, 403);
+  assert.deepEqual(dependencies.membershipLookups, []);
+});
+
+test("pageActionForAccess shows, redirects to sign-in or forbids", () => {
+  assert.equal(pageActionForAccess(decideCourseAccess(signedInUser, student)), "show");
+  assert.equal(pageActionForAccess(decideCourseAccess(null, null)), "sign_in");
+  assert.equal(pageActionForAccess(decideCourseAccess(signedInUser, null)), "forbidden");
+});
+
+test("accessDeniedResponse carries the status and a clear message", async () => {
+  const response = accessDeniedResponse(decideCourseAccess(signedInUser, null));
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: NOT_A_MEMBER_MESSAGE });
+});

@@ -99,7 +99,9 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
 - PostgreSQL 17 with pgvector, image `pgvector/pgvector:pg17`.
 - Migrations: numbered SQL files in database/migrations/, applied in order by
   `npm run migrate` (web/scripts/migrate.js), recorded in `schema_migrations`. Never edit a
-  migration that has been applied; add a new one.
+  migration that has been applied; add a new one. The only placeholder allowed in a migration is
+  `{{EMBEDDING_DIMENSIONS}}`, filled from the setting and validated before anything is applied.
+- Sign-in: Better Auth with Google only (DECISIONS 010). See "Sign-in and course access".
 - LLM: code talks to models only through the `LLMClient` interface in `ai_service/llm.py`
   (Phase 4). The provider is chosen in Phase 4 and recorded in DECISIONS.md. The owner's only key
   today is a free plan with small daily token limits, so LLM work must be cached, resumable and
@@ -118,7 +120,8 @@ lecturerecall/
 ├── .env.example                settings for docker compose and host-side Python
 ├── web/                        Next.js app
 │   ├── app/                    pages, layouts, route handlers
-│   ├── lib/                    server-side modules (database, access, migrations)
+│   ├── components/             shared React components and ui.module.css
+│   ├── lib/                    server-side modules (database, auth, access, migrations)
 │   ├── scripts/                command-line scripts run with npm run
 │   ├── tests/                  node --test files: *.test.js
 │   └── .env.example
@@ -157,6 +160,7 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | variable                     | used by            | meaning                                     |
 |------------------------------|--------------------|---------------------------------------------|
 | `DATABASE_URL`               | Python on the host | `postgresql://...@localhost:5442/...`       |
+| `EMBEDDING_DIMENSIONS`       | migrations, Python | length of embedding vectors (Phase 3A)      |
 | `INTERNAL_API_TOKEN`         | ai_api, web        | shared secret, at least 32 characters       |
 | `STORAGE_ROOT`               | all                | folder holding videos and audio             |
 | `ASR_MODEL`                  | worker             | faster-whisper model name (Phase 2A)        |
@@ -170,19 +174,25 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `QUESTIONS_GLOBAL_PER_DAY`   | api                | daily question limit for everyone (Phase 4) |
 
 `web/.env.local` (copied from `web/.env.example`) holds `DATABASE_URL`, `STORAGE_ROOT`,
-`AI_API_URL` and `INTERNAL_API_TOKEN`; the token must equal the root one. Settings are read and
-validated once at startup (`ai_service/settings.py`). A missing value, or a placeholder value
-starting with `change-me`, stops the program with a message naming the variable.
+`AI_API_URL`, `INTERNAL_API_TOKEN` (must equal the root one), `EMBEDDING_DIMENSIONS` (must
+equal the root one), `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (at least 32 characters) and
+`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Settings are validated when first used
+(`ai_service/settings.py`, `web/lib/settings.js`). A missing value, or a placeholder value
+starting with `change-me`, stops with a message naming the variable. Web settings are read at
+request time, never at build time, so `npm run build` works without secrets.
 
 ## Core data model
 
-All ids are `bigint generated always as identity`. All timestamps are `timestamptz`, stored in
-UTC, defaulting to `now()`. Every foreign key has an index. Status and role columns use CHECK
-constraints with the values listed.
+All ids are `integer generated always as identity` (`by default` in the Better Auth tables,
+DECISIONS 011), so they reach JavaScript as numbers. All timestamps are `timestamptz`, stored
+in UTC, defaulting to `now()`. Seconds are `double precision`; money is `numeric`, which reaches
+JavaScript as a string. Every foreign key has an index. Status and role columns use CHECK
+constraints with the values listed. Migrations 002 to 007 create every table below.
 
 | table                 | columns and rules                                                    |
 |-----------------------|----------------------------------------------------------------------|
-| `users`               | id, email (unique, stored lowercase), name, image_url, created_at. Tables the auth library needs are added in Phase 1A. |
+| `users`               | id, name, email (unique, must be lowercase), email_verified, image_url, created_at, updated_at |
+| `sessions`, `accounts`, `verifications` | Better Auth's tables, column names mapped to snake_case in `web/lib/auth.js`. A session row is a signed-in browser; an account row links a user to their Google identity. |
 | `courses`             | id, code (unique), title, index_version (int, default 0, bumped whenever the course's chunks change), created_at |
 | `course_members`      | course_id, user_id, role (`student`, `teacher`), created_at; primary key (course_id, user_id) |
 | `lectures`            | id, course_id, number (> 0), title, video_path and audio_path (relative to STORAGE_ROOT), duration_seconds (> 0), status (`imported`, `audio_extracted`, `transcribed`, `indexed`, `failed`), asr_model, created_at; unique (course_id, number) |
@@ -191,14 +201,32 @@ constraints with the values listed.
 | `chunks`              | id, lecture_id, chunk_config (for example `45s_overlap5s`), chunk_index, start_seconds, end_seconds, text, romanized_text, created_at; unique (lecture_id, chunk_config, chunk_index) |
 | `chunk_embeddings`    | chunk_id (cascade on delete), embedding_model, embedding `vector(EMBEDDING_DIMENSIONS)`; primary key (chunk_id, embedding_model), so a base and a fine-tuned model can sit side by side |
 | `answers`             | id, course_id, user_id, question, question_normalized, status (`answered`, `not_covered`, `search_only`), answer_text, retrieval_config, llm_model, input_tokens, output_tokens, cost_usd, latency_ms, index_version, cached_from_answer_id, created_at |
-| `answer_citations`    | answer_id, citation_number, chunk_id, start_seconds; primary key (answer_id, citation_number) |
+| `answer_citations`    | answer_id, citation_number, chunk_id (set null on delete), lecture_id, start_seconds; primary key (answer_id, citation_number) |
 | `answer_feedback`     | answer_id, user_id, rating (-1 or 1), created_at; primary key (answer_id, user_id) |
 | `note_items`          | id, lecture_id, position, heading, point, chunk_id (set null on delete), start_seconds, status (`draft`, `approved`), edited_by, created_at, updated_at |
 | `quiz_questions`      | id, lecture_id, position, question, options (text[], 2 to 6 items), correct_option (index into options), explanation, chunk_id (set null on delete), start_seconds, status (`draft`, `approved`), edited_by, created_at, updated_at |
 
-The embedding dimension comes from the `EMBEDDING_DIMENSIONS` setting, added in Phase 1A when the
-first migration needs it. Answers are cached by (course_id, question_normalized, index_version),
+The embedding dimension comes from the `EMBEDDING_DIMENSIONS` setting (768 until Phase 3A
+chooses a model, DECISIONS 012). Answers are cached by (course_id, question_normalized, index_version),
 so a cached answer stops being used as soon as the course's index changes.
+
+## Sign-in and course access
+
+- Better Auth (`web/lib/auth.js`) handles Google sign-in at `/api/auth/*`. Sessions live in the
+  `sessions` table; the browser holds only a signed, httpOnly, SameSite=Lax cookie
+  `lecturerecall.session_token` (Secure when served over https).
+- Anyone with a Google account can sign in, but sees only courses they are a member of.
+  Members are added by email with `npm run add-member`, before or after their first sign-in.
+- `getCurrentUser()` (`web/lib/current-user.js`) is the only way code learns who is signed in.
+  It returns `{ id, name, email, imageUrl }` with a numeric id, or null.
+- Access rules are plain functions in `web/lib/access.js` (`canViewCourse`, `canReviewQuizzes`,
+  `checkCourseAccess`). Pages call `requireCourseMemberForPage`; route handlers call
+  `checkCourseAccessForRoute` and return `accessDeniedResponse(access)` when it is not allowed
+  (`web/lib/course-access.js`). Every page and route under a course must do this first.
+- Signed out: pages redirect to `/sign-in?next=<path>`, routes return 401. Signed in but not a
+  member: pages call `forbidden()` (403, `app/forbidden.js`), routes return 403. A malformed
+  course id is treated as not a member, so responses do not reveal which ids exist.
+- Return paths after sign-in go through `safeReturnPath`, which only allows paths inside the app.
 
 ## LLM client
 
@@ -296,6 +324,8 @@ docker compose up --build -d
 docker compose logs ai_worker
 curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" localhost:8010/health
 cd web && npm run migrate
+cd web && npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
+cd web && npm run add-member -- --course CS-OS-2026 --email student@example.com --role student
 cd web && npm run dev
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest

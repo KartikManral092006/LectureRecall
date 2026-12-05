@@ -4,7 +4,7 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 0, project skeleton. Nothing is searchable yet.
+**Status:** Phase 1A. Google sign-in and course membership work; no lectures yet.
 
 ## Quick start
 
@@ -16,13 +16,18 @@ cp web/.env.example web/.env.local
 openssl rand -hex 32
 ```
 
-Put the generated value in `INTERNAL_API_TOKEN` in both `.env` and `web/.env.local`.
+Put the generated value in `INTERNAL_API_TOKEN` in both `.env` and `web/.env.local`. Generate
+a second one with `openssl rand -base64 32` for `BETTER_AUTH_SECRET` in `web/.env.local`, and
+fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from a Google Cloud OAuth client
+(type: Web application, redirect URI `http://localhost:3000/api/auth/callback/google`).
 
 ```bash
 docker compose up --build -d
 cd web
 npm install
 npm run migrate
+npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
+npm run add-member -- --course CS-OS-2026 --email you@example.com --role teacher
 npm run dev
 ```
 

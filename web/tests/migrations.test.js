@@ -3,7 +3,12 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { findPendingMigrations, orderMigrationFiles, runMigrations } from "../lib/migrations.js";
+import {
+  fillPlaceholders,
+  findPendingMigrations,
+  orderMigrationFiles,
+  runMigrations,
+} from "../lib/migrations.js";
 
 class FakeDatabaseClient {
   constructor() {
@@ -44,7 +49,9 @@ async function createMigrationsDirectory(filesByName) {
   return directory;
 }
 
-function ignoreLog() {}
+function migrate(client, directory, environment = {}) {
+  return runMigrations({ client, migrationsDirectory: directory, environment, log: () => {} });
+}
 
 test("orders migration files by number when numbers have different lengths", () => {
   const ordered = orderMigrationFiles(["010_ten.sql", "002_two.sql", "1_one.sql"]);
@@ -88,7 +95,7 @@ test("applies pending migrations in order and records each one", async () => {
   });
   const client = new FakeDatabaseClient();
 
-  const applied = await runMigrations({ client, migrationsDirectory: directory, log: ignoreLog });
+  const applied = await migrate(client, directory);
 
   assert.deepEqual(applied, ["001_first.sql", "002_second.sql"]);
   assert.deepEqual(client.appliedNames, ["001_first.sql", "002_second.sql"]);
@@ -97,13 +104,9 @@ test("applies pending migrations in order and records each one", async () => {
 test("applies nothing when run a second time", async () => {
   const directory = await createMigrationsDirectory({ "001_first.sql": "SELECT 1;" });
   const client = new FakeDatabaseClient();
-  await runMigrations({ client, migrationsDirectory: directory, log: ignoreLog });
+  await migrate(client, directory);
 
-  const appliedOnSecondRun = await runMigrations({
-    client,
-    migrationsDirectory: directory,
-    log: ignoreLog,
-  });
+  const appliedOnSecondRun = await migrate(client, directory);
 
   assert.deepEqual(appliedOnSecondRun, []);
   assert.deepEqual(client.appliedNames, ["001_first.sql"]);
@@ -117,10 +120,7 @@ test("does not record a failed migration and keeps the ones before it", async ()
   });
   const client = new FakeDatabaseClient();
 
-  await assert.rejects(
-    runMigrations({ client, migrationsDirectory: directory, log: ignoreLog }),
-    /Migration 002_broken\.sql failed/,
-  );
+  await assert.rejects(migrate(client, directory), /Migration 002_broken\.sql failed/);
   assert.deepEqual(client.appliedNames, ["001_first.sql"]);
 });
 
@@ -128,7 +128,41 @@ test("releases the migration lock when a migration fails", async () => {
   const directory = await createMigrationsDirectory({ "001_broken.sql": "BROKEN SQL;" });
   const client = new FakeDatabaseClient();
 
-  await assert.rejects(runMigrations({ client, migrationsDirectory: directory, log: ignoreLog }));
+  await assert.rejects(migrate(client, directory));
 
   assert.equal(client.lockHeld, false);
+});
+
+test("fills the embedding dimensions placeholder from the environment", () => {
+  const sql = fillPlaceholders("embedding vector({{EMBEDDING_DIMENSIONS}})", {
+    EMBEDDING_DIMENSIONS: "384",
+  });
+
+  assert.equal(sql, "embedding vector(384)");
+});
+
+test("refuses embedding dimensions that are missing, not whole or too large", () => {
+  for (const rawValue of [undefined, "", "abc", "1.5", "0", "2001", "384; DROP TABLE users"]) {
+    assert.throws(
+      () =>
+        fillPlaceholders("vector({{EMBEDDING_DIMENSIONS}})", { EMBEDDING_DIMENSIONS: rawValue }),
+      /EMBEDDING_DIMENSIONS must be a whole number from 1 to 2000/,
+      `for ${rawValue}`,
+    );
+  }
+});
+
+test("refuses a placeholder it does not know", () => {
+  assert.throws(() => fillPlaceholders("{{DATABASE_URL}}", {}), /Unknown placeholder/);
+});
+
+test("applies nothing when a pending migration has an unfilled placeholder", async () => {
+  const directory = await createMigrationsDirectory({
+    "001_first.sql": "SELECT 1;",
+    "002_vectors.sql": "SELECT '{{EMBEDDING_DIMENSIONS}}';",
+  });
+  const client = new FakeDatabaseClient();
+
+  await assert.rejects(migrate(client, directory, {}), /EMBEDDING_DIMENSIONS/);
+  assert.deepEqual(client.appliedNames, []);
 });

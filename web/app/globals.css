@@ -4,11 +4,15 @@
   --color-text: #1d1b18;
   --color-text-muted: #5f5a52;
   --color-accent: #b4451f;
+  --color-accent-text: #ffffff;
   --color-border: #e4e0d8;
+  --color-danger: #a3261b;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --space-small: 0.5rem;
   --space-medium: 1rem;
   --space-large: 2rem;
+  --radius: 0.5rem;
+  --content-width: 48rem;
   color-scheme: light;
 }
 
@@ -19,7 +23,9 @@
     --color-text: #f1eee8;
     --color-text-muted: #b1aa9f;
     --color-accent: #f08a5d;
+    --color-accent-text: #1d1b18;
     --color-border: #34312c;
+    --color-danger: #ff8a7a;
     color-scheme: dark;
   }
 }
@@ -40,4 +46,17 @@ body {
   color: var(--color-text);
   font-family: var(--font-body);
   line-height: 1.5;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+button {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
 }

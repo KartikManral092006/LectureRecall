@@ -1,0 +1,128 @@
+const COURSE_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MEMBER_ROLES = ["student", "teacher"];
+
+export function normalizeCourseCode(rawCode) {
+  const code = String(rawCode ?? "")
+    .trim()
+    .toUpperCase();
+  if (!COURSE_CODE_PATTERN.test(code)) {
+    throw new Error(
+      `Course code "${code}" is not valid. Use 2-40 letters, digits or hyphens, like CS-OS-2026.`,
+    );
+  }
+  return code;
+}
+
+export function normalizeCourseTitle(rawTitle) {
+  const title = String(rawTitle ?? "").trim();
+  if (!title) {
+    throw new Error("Course title must not be empty.");
+  }
+  return title;
+}
+
+export function normalizeEmail(rawEmail) {
+  const email = String(rawEmail ?? "")
+    .trim()
+    .toLowerCase();
+  if (!EMAIL_PATTERN.test(email)) {
+    throw new Error(`"${email}" is not a valid email address.`);
+  }
+  return email;
+}
+
+export function normalizeRole(rawRole) {
+  const role = String(rawRole ?? "")
+    .trim()
+    .toLowerCase();
+  if (!MEMBER_ROLES.includes(role)) {
+    throw new Error(`Role must be one of: ${MEMBER_ROLES.join(", ")}.`);
+  }
+  return role;
+}
+
+export function placeholderNameFromEmail(email) {
+  return email.split("@")[0];
+}
+
+export async function findMembership(database, userId, courseId) {
+  const result = await database.query(
+    `SELECT courses.id AS course_id, courses.code, courses.title, course_members.role
+       FROM course_members
+       JOIN courses ON courses.id = course_members.course_id
+      WHERE course_members.user_id = $1 AND course_members.course_id = $2`,
+    [userId, courseId],
+  );
+  if (result.rows.length === 0) {
+    return null;
+  }
+  const row = result.rows[0];
+  return { courseId: row.course_id, code: row.code, title: row.title, role: row.role };
+}
+
+export async function listCoursesForUser(database, userId) {
+  const result = await database.query(
+    `SELECT courses.id AS course_id, courses.code, courses.title, course_members.role
+       FROM course_members
+       JOIN courses ON courses.id = course_members.course_id
+      WHERE course_members.user_id = $1
+      ORDER BY courses.code`,
+    [userId],
+  );
+  return result.rows.map((row) => ({
+    courseId: row.course_id,
+    code: row.code,
+    title: row.title,
+    role: row.role,
+  }));
+}
+
+export async function createCourse(database, { code, title }) {
+  const result = await database.query(
+    "INSERT INTO courses (code, title) VALUES ($1, $2) RETURNING id, code, title",
+    [normalizeCourseCode(code), normalizeCourseTitle(title)],
+  );
+  return result.rows[0];
+}
+
+async function findCourseByCode(database, code) {
+  const result = await database.query("SELECT id, code, title FROM courses WHERE code = $1", [
+    code,
+  ]);
+  return result.rows[0] ?? null;
+}
+
+async function findOrCreateUserByEmail(database, email) {
+  const existing = await database.query("SELECT id, email FROM users WHERE email = $1", [email]);
+  if (existing.rows.length > 0) {
+    return { ...existing.rows[0], created: false };
+  }
+  const inserted = await database.query(
+    "INSERT INTO users (name, email, email_verified) VALUES ($1, $2, true) RETURNING id, email",
+    [placeholderNameFromEmail(email), email],
+  );
+  return { ...inserted.rows[0], created: true };
+}
+
+async function saveMembership(database, courseId, userId, role) {
+  await database.query(
+    `INSERT INTO course_members (course_id, user_id, role)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (course_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+    [courseId, userId, role],
+  );
+}
+
+export async function addCourseMember(database, { courseCode, email, role }) {
+  const code = normalizeCourseCode(courseCode);
+  const normalizedEmail = normalizeEmail(email);
+  const normalizedRole = normalizeRole(role);
+  const course = await findCourseByCode(database, code);
+  if (!course) {
+    throw new Error(`No course with code ${code}. Create it first with npm run create-course.`);
+  }
+  const user = await findOrCreateUserByEmail(database, normalizedEmail);
+  await saveMembership(database, course.id, user.id, normalizedRole);
+  return { course, email: user.email, role: normalizedRole, userCreated: user.created };
+}
