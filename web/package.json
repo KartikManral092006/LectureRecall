@@ -12,7 +12,8 @@
     "test": "node --test \"tests/**/*.test.js\"",
     "migrate": "node --env-file-if-exists=.env.local scripts/migrate.js",
     "create-course": "node --env-file-if-exists=.env.local scripts/create-course.js",
-    "add-member": "node --env-file-if-exists=.env.local scripts/add-member.js"
+    "add-member": "node --env-file-if-exists=.env.local scripts/add-member.js",
+    "import-lecture": "node --env-file-if-exists=.env.local scripts/import-lecture.js"
   },
   "dependencies": {
     "better-auth": "^1.7.29",

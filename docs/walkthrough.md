@@ -97,3 +97,62 @@ Changing the URL to another course id changes only which membership row is looke
 `npm run create-course` inserts a course. `npm run add-member` finds or creates the user by email
 (lowercased, marked verified so the first Google sign-in links to it) and inserts or updates the
 membership row.
+
+## Phase 1B: lectures and the video player
+
+### Importing a lecture
+
+```
+npm run import-lecture -- --course CS-OS-2026 --number 12 --title "Paging" --file ~/Videos/os-12.mp4
+  -> checks the course code, lecture number, title and extension (.mp4 or .webm)
+  -> ffprobe reads the duration and streams; no duration, no video or no audio -> refused
+  -> finds the course; lecture 12 already there -> refused, nothing copied
+  -> copies the file to storage/courses/CS-OS-2026/lecture-012/video.mp4
+       (as video.mp4.partial first, renamed when the copy is complete)
+  -> one transaction:
+       INSERT INTO lectures (... status 'imported')
+       INSERT INTO jobs (kind 'extract_audio', status 'queued')
+     on failure: ROLLBACK and delete the copied video
+```
+
+The job waits in the jobs table. The Phase 2A worker picks it up.
+
+### Opening a lecture
+
+```
+GET /courses/4
+  -> course membership check (Phase 1A)
+  -> lectures of course 4 ordered by number: number, title, duration, status
+
+GET /lectures/12?t=872
+  -> checkLectureAccess("12") (lib/access.js)
+       signed out                      -> redirect to /sign-in?next=/lectures/12?t=872
+       id not a positive whole number  -> 403
+       no row from the query below     -> 403 (app/lectures/forbidden.js)
+         SELECT ... FROM lectures
+           JOIN courses ON courses.id = lectures.course_id
+           JOIN course_members ON course_members.course_id = lectures.course_id
+          WHERE course_members.user_id = <signed-in user> AND lectures.id = 12
+  -> the page renders <video src="/api/lectures/12/video"> and "Transcript not ready yet"
+  -> in the browser, LecturePlayer waits for the video's metadata,
+     sets currentTime = 872 and tries play()
+```
+
+### Streaming the video
+
+```
+GET /api/lectures/12/video   Range: bytes=1048576-
+  -> the same checkLectureAccess as the page: 401 or 403 as JSON, and the file is never opened
+  -> stat the file: missing -> 404
+  -> parseRangeHeader (lib/byte-range.js)
+       no header or one it ignores -> 200, whole file
+       one valid range             -> 206, Content-Range: bytes 1048576-<last>/<size>
+       starts past the end         -> 416, Content-Range: bytes */<size>
+  -> fs.createReadStream(file, { start, end }) streamed as the response body
+```
+
+When the page opens, Chrome first asks for `bytes=0-` to read the file's header. If the encoder
+wrote the MP4 index at the end of the file, Chrome then asks for a range near the end. Last it
+asks for a range starting at the byte where second 872 begins. Each seek starts a new range
+request and abandons the previous one, which closes that file stream. The browser never needs
+the whole file.

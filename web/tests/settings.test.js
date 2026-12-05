@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
-import { readAuthSettings, readDatabaseUrl } from "../lib/settings.js";
+import { readAuthSettings, readDatabaseUrl, readStorageRoot } from "../lib/settings.js";
 
 const validEnvironment = {
   BETTER_AUTH_SECRET: "s".repeat(44),
@@ -38,4 +39,12 @@ test("readAuthSettings refuses placeholder Google credentials", () => {
 
 test("readDatabaseUrl names the missing variable", () => {
   assert.throws(() => readDatabaseUrl({}), /DATABASE_URL is not set/);
+});
+
+test("readStorageRoot turns a relative folder into an absolute path", () => {
+  assert.equal(readStorageRoot({ STORAGE_ROOT: "../storage" }), path.resolve("../storage"));
+});
+
+test("readStorageRoot names the missing variable", () => {
+  assert.throws(() => readStorageRoot({}), /STORAGE_ROOT is not set/);
 });

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 const PLACEHOLDER_PREFIX = "change-me";
 const MINIMUM_SECRET_LENGTH = 32;
 
@@ -11,6 +13,10 @@ export function readRequiredSetting(environment, name) {
 
 export function readDatabaseUrl(environment = process.env) {
   return readRequiredSetting(environment, "DATABASE_URL");
+}
+
+export function readStorageRoot(environment = process.env) {
+  return path.resolve(readRequiredSetting(environment, "STORAGE_ROOT"));
 }
 
 export function readAuthSettings(environment = process.env) {

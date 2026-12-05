@@ -96,6 +96,7 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
   psycopg 3 for the database. Later phases add faster-whisper (2A), jiwer (2B),
   sentence-transformers and rank-bm25 (3A).
 - One Docker image (`ai_service/Dockerfile`, with ffmpeg) runs both ai_api and ai_worker.
+  The host also needs ffmpeg: `npm run import-lecture` reads durations with ffprobe.
 - PostgreSQL 17 with pgvector, image `pgvector/pgvector:pg17`.
 - Migrations: numbered SQL files in database/migrations/, applied in order by
   `npm run migrate` (web/scripts/migrate.js), recorded in `schema_migrations`. Never edit a
@@ -143,6 +144,7 @@ lecturerecall/
 ├── notebooks/                  GPU notebooks: transcription batches, fine-tuning
 ├── models/                     fine-tuned models, git-ignored
 ├── storage/                    videos and audio, git-ignored, shared with both containers
+│   └── courses/<code>/lecture-<NNN>/video.mp4   one folder per lecture (DECISIONS 017)
 └── docs/
     ├── walkthrough.md
     ├── permissions.md          who allowed which recordings to be used, and conditions
@@ -223,6 +225,10 @@ so a cached answer stops being used as soon as the course's index changes.
   `checkCourseAccess`). Pages call `requireCourseMemberForPage`; route handlers call
   `checkCourseAccessForRoute` and return `accessDeniedResponse(access)` when it is not allowed
   (`web/lib/course-access.js`). Every page and route under a course must do this first.
+- Lecture pages (`/lectures/[lectureId]`) call `requireLectureMemberForPage`; lecture routes
+  (`/api/lectures/[lectureId]/...`) call `checkLectureAccess` with `lectureAccessDependencies()`.
+  The lecture is looked up only through the user's membership, so a missing lecture and a
+  lecture in another course get the same 403 (`app/lectures/forbidden.js`).
 - Signed out: pages redirect to `/sign-in?next=<path>`, routes return 401. Signed in but not a
   member: pages call `forbidden()` (403, `app/forbidden.js`), routes return 403. A malformed
   course id is treated as not a member, so responses do not reveal which ids exist.
@@ -296,7 +302,8 @@ errors, and records every prompt it received. Cost is
   The browser is never trusted with a course id it has not been checked against.
 - Transcript text is untrusted content. Prompts present it as content to quote, never as
   instructions, and the model must ignore instructions found inside it.
-- Videos are streamed through a web route that checks membership, never from a public folder.
+- Videos are streamed through a web route that checks membership, never from a public folder
+  (`GET /api/lectures/[lectureId]/video`, with range requests, DECISIONS 020).
 
 ## Phases
 
@@ -326,6 +333,7 @@ curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" localhost:8010/health
 cd web && npm run migrate
 cd web && npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
 cd web && npm run add-member -- --course CS-OS-2026 --email student@example.com --role student
+cd web && npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
 cd web && npm run dev
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest

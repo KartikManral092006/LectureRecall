@@ -1,0 +1,22 @@
+.courseLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+}
+
+.transcriptPanel {
+  padding: var(--space-medium);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.transcriptPanel p {
+  margin: 0;
+}
+
+.panelHeading {
+  margin: 0 0 var(--space-small);
+  font-size: 1.125rem;
+}

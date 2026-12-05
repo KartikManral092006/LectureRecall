@@ -1,8 +1,9 @@
 import { forbidden, redirect } from "next/navigation";
-import { checkCourseAccess, pageActionForAccess } from "./access.js";
+import { checkCourseAccess, checkLectureAccess, pageActionForAccess } from "./access.js";
 import { findMembership } from "./courses.js";
 import { getCurrentUser } from "./current-user.js";
 import { getDatabase } from "./database.js";
+import { findLectureForMember } from "./lectures.js";
 import { signInPath } from "./navigation.js";
 
 function courseAccessDependencies() {
@@ -12,8 +13,15 @@ function courseAccessDependencies() {
   };
 }
 
-export async function requireCourseMemberForPage(rawCourseId, returnPath) {
-  const access = await checkCourseAccess(rawCourseId, courseAccessDependencies());
+export function lectureAccessDependencies() {
+  return {
+    getCurrentUser,
+    findLectureForMember: (userId, lectureId) =>
+      findLectureForMember(getDatabase(), userId, lectureId),
+  };
+}
+
+function stopUnlessAllowed(access, returnPath) {
   const action = pageActionForAccess(access);
   if (action === "sign_in") {
     redirect(signInPath(returnPath));
@@ -21,6 +29,17 @@ export async function requireCourseMemberForPage(rawCourseId, returnPath) {
   if (action === "forbidden") {
     forbidden();
   }
+}
+
+export async function requireCourseMemberForPage(rawCourseId, returnPath) {
+  const access = await checkCourseAccess(rawCourseId, courseAccessDependencies());
+  stopUnlessAllowed(access, returnPath);
+  return access;
+}
+
+export async function requireLectureMemberForPage(rawLectureId, returnPath) {
+  const access = await checkLectureAccess(rawLectureId, lectureAccessDependencies());
+  stopUnlessAllowed(access, returnPath);
   return access;
 }
 

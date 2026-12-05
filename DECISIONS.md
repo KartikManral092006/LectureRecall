@@ -214,3 +214,83 @@ with the message "Ask your teacher to add <email>".
   no secrets and CI can build without them.
 - A malformed course id gets the same 403 as a course the user is not in, so responses do not
   reveal which course ids exist.
+
+## 017: Lecture files and the order of an import
+
+**Phase 1B.** Each lecture gets its own folder: `storage/courses/<code>/lecture-<NNN>/`, with
+`video.mp4` (or `.webm`) now and the audio file from Phase 2A next to it. `import-lecture` checks
+everything first (arguments, extension, ffprobe, course, free lecture number), then copies the
+file, then saves the lecture row and its `extract_audio` job in one transaction. If the
+transaction fails, the copied video is deleted.
+
+- Why: no lecture row ever points at a missing file, and the worker can never see a job before
+  its video exists. The copy goes to `video.mp4.partial` and is renamed when complete, so a
+  half-copied file never carries the real name. The copy uses copy-on-write where the file
+  system supports it (APFS on macOS), so a large lecture copies almost instantly.
+- Alternative: insert the rows first and copy afterwards (a crash leaves a row with no video),
+  or keep the original file name (names collide and can contain anything).
+- Trade-off: a crash between the copy and the commit leaves an unused video file. The next
+  import of the same lecture number overwrites it.
+
+## 018: Only browser-playable videos, checked with ffprobe
+
+**Phase 1B.** `import-lecture` accepts `.mp4` and `.webm` only. ffprobe must find a duration, a
+video stream and an audio stream. A video codec other than H.264, VP8, VP9 or AV1 gives a warning,
+not an error.
+
+- Why: the lecture page plays the stored file as it is, with no conversion. A file with no audio
+  could never be transcribed, so it is refused at import instead of failing in Phase 2A.
+- Alternative: accept anything and convert it to H.264 MP4 with ffmpeg during import. Works for
+  every input, but adds a slow step and a second copy of every lecture.
+- Trade-off: `.mkv` and `.mov` recordings must be converted by hand first. Usually this is a
+  fast re-wrap: `ffmpeg -i lecture.mkv -c copy lecture.mp4`.
+
+## 019: Lecture pages are addressed by lecture id
+
+**Phase 1B.** The lecture page is `/lectures/[lectureId]`, the same id the video route uses
+(`/api/lectures/[lectureId]/video`). Both call `checkLectureAccess`, whose single query finds
+the lecture only through the signed-in user's `course_members` row.
+
+- Why: one id and one access function for the page and the video. There is no second id that has
+  to be checked against the first.
+- Alternative: `/courses/[courseId]/lectures/[number]`, which reads nicely ("lecture 12"), but
+  every page and route would have to check that the lecture belongs to that course.
+- Trade-off: the URL does not show the course. A missing lecture and a lecture in someone else's
+  course get the same 403 and message, so responses do not reveal which lecture ids exist.
+
+## 020: How the video route answers range requests
+
+**Phase 1B.** `GET /api/lectures/[lectureId]/video` checks access first, then streams the file
+from disk.
+
+- A single `bytes=` range gets `206` with `Content-Range: bytes start-end/size`. Open-ended
+  (`500-`) and suffix (`-500`) forms are supported, and ends past the file are clamped.
+- A range starting at or past the end gets `416` with `Content-Range: bytes */size`.
+- Malformed, reversed or multi-part ranges are ignored and the whole file is sent with `200`.
+  RFC 9110 allows a server to ignore Range, and browsers send only single ranges for video.
+- The body is a `fs.createReadStream` of just the requested bytes. When the browser abandons a
+  request (it does on every seek), the stream is cancelled and the file closed.
+- `Cache-Control: private, no-store`: members-only video must not sit in shared caches.
+- Next.js answers HEAD with the GET handler, so the route checks the method and does not open the
+  file for HEAD.
+- No `Content-Length`: Next.js route handlers remove it (`FORBIDDEN_HEADERS` in
+  `next/dist/server/send-response.js`) and send the body chunked. `Content-Range` already tells
+  the browser the full size.
+- Alternative: hand the file to a static server (nginx `X-Accel-Redirect` or signed URLs).
+  Faster for many viewers, but one more service to run and secure. Revisit in Phase 8 if needed.
+- Trade-off: with `no-store`, seeking back to a part already watched downloads it again.
+
+## 021: Starting playback from ?t=
+
+**Phase 1B.** `/lectures/12?t=872` passes 872 to the `LecturePlayer` client component. Once the
+video's metadata is loaded, it sets `currentTime` and calls `play()`. If metadata loaded before
+React attached the listener, it seeks straight away.
+
+- `t` must be plain seconds (up to three decimals). Anything else, or a time at or past the end,
+  starts at 0.
+- Browsers may block `play()` with sound when the page was opened directly rather than through a
+  click inside the app. The video then waits at 872 seconds with its play button showing.
+- Alternative: a media fragment in the source (`/api/lectures/12/video#t=872`). It needs no
+  JavaScript, but changing it reloads the video, and Phase 2A needs a client player anyway.
+- Trade-off: a little client code, and a missed `loadedmetadata` event had to be handled
+  explicitly (the `readyState` check).

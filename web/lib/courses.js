@@ -86,7 +86,7 @@ export async function createCourse(database, { code, title }) {
   return result.rows[0];
 }
 
-async function findCourseByCode(database, code) {
+export async function findCourseByCode(database, code) {
   const result = await database.query("SELECT id, code, title FROM courses WHERE code = $1", [
     code,
   ]);

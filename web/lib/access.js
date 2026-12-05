@@ -4,6 +4,8 @@ const LARGEST_DATABASE_ID = 2_147_483_647;
 export const SIGN_IN_REQUIRED_MESSAGE = "Sign in to see this course.";
 export const NOT_A_MEMBER_MESSAGE =
   "You are not a member of this course. Ask your teacher to add the email you signed in with.";
+export const LECTURE_NOT_AVAILABLE_MESSAGE =
+  "This lecture does not exist, or you are not a member of its course.";
 
 export function canViewCourse(membership) {
   return membership !== null && COURSE_ROLES.includes(membership.role);
@@ -13,12 +15,12 @@ export function canReviewQuizzes(membership) {
   return membership !== null && membership.role === "teacher";
 }
 
-export function parseCourseId(rawCourseId) {
-  if (typeof rawCourseId !== "string" || !/^[1-9]\d{0,9}$/.test(rawCourseId)) {
+export function parseDatabaseId(rawId) {
+  if (typeof rawId !== "string" || !/^[1-9]\d{0,9}$/.test(rawId)) {
     return null;
   }
-  const courseId = Number(rawCourseId);
-  return courseId <= LARGEST_DATABASE_ID ? courseId : null;
+  const id = Number(rawId);
+  return id <= LARGEST_DATABASE_ID ? id : null;
 }
 
 export function decideCourseAccess(user, membership) {
@@ -36,9 +38,31 @@ export async function checkCourseAccess(rawCourseId, { getCurrentUser, findMembe
   if (!user) {
     return decideCourseAccess(null, null);
   }
-  const courseId = parseCourseId(rawCourseId);
+  const courseId = parseDatabaseId(rawCourseId);
   const membership = courseId === null ? null : await findMembership(user.id, courseId);
   return decideCourseAccess(user, membership);
+}
+
+export function decideLectureAccess(user, lectureWithMembership) {
+  if (!user) {
+    return { allowed: false, status: 401, message: SIGN_IN_REQUIRED_MESSAGE };
+  }
+  if (lectureWithMembership === null || !canViewCourse(lectureWithMembership.membership)) {
+    return { allowed: false, status: 403, message: LECTURE_NOT_AVAILABLE_MESSAGE };
+  }
+  const { lecture, membership } = lectureWithMembership;
+  return { allowed: true, status: 200, user, lecture, membership };
+}
+
+export async function checkLectureAccess(rawLectureId, { getCurrentUser, findLectureForMember }) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return decideLectureAccess(null, null);
+  }
+  const lectureId = parseDatabaseId(rawLectureId);
+  const lectureWithMembership =
+    lectureId === null ? null : await findLectureForMember(user.id, lectureId);
+  return decideLectureAccess(user, lectureWithMembership);
 }
 
 export function pageActionForAccess(access) {

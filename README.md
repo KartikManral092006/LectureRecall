@@ -4,11 +4,13 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 1A. Google sign-in and course membership work; no lectures yet.
+**Status:** Phase 1B. Teachers' recordings can be imported and played by course members, with
+jumps to any moment (`/lectures/12?t=872`). No transcription or AI yet.
 
 ## Quick start
 
-Needs Docker Desktop, Node.js 22 and Python 3.11+ with [uv](https://docs.astral.sh/uv/).
+Needs Docker Desktop, Node.js 22, ffmpeg (for `ffprobe`) and Python 3.11+ with
+[uv](https://docs.astral.sh/uv/).
 
 ```bash
 cp .env.example .env
@@ -32,6 +34,16 @@ npm run dev
 ```
 
 Open http://localhost:3000.
+
+Import a lecture (only recordings listed in [docs/permissions.md](docs/permissions.md)):
+
+```bash
+npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
+```
+
+The video is copied into `storage/` (never committed) and appears on the course page. Only
+`.mp4` and `.webm` are accepted; convert other formats first, for example
+`ffmpeg -i lecture.mkv -c copy lecture.mp4`.
 
 ## Checks
 

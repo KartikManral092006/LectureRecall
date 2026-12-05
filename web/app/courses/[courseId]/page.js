@@ -1,16 +1,21 @@
+import LectureList from "@/components/LectureList.js";
 import ui from "@/components/ui.module.css";
 import { requireCourseMemberForPage } from "@/lib/course-access.js";
+import { getDatabase } from "@/lib/database.js";
+import { listLecturesForCourse } from "@/lib/lectures.js";
 
 export default async function CoursePage({ params }) {
   const { courseId } = await params;
   const { membership } = await requireCourseMemberForPage(courseId, `/courses/${courseId}`);
+  const lectures = await listLecturesForCourse(getDatabase(), membership.courseId);
   return (
     <main className={ui.page}>
       <p className={ui.muted}>
         {membership.code} · <span className={ui.badge}>{membership.role}</span>
       </p>
       <h1 className={ui.title}>{membership.title}</h1>
-      <p className={ui.muted}>Lectures will appear here once they are imported.</p>
+      <h2 className={ui.sectionHeading}>Lectures</h2>
+      <LectureList lectures={lectures} />
     </main>
   );
 }
