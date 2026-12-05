@@ -1,0 +1,18 @@
+.main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 20vh var(--space-large) var(--space-large);
+}
+
+.title {
+  margin: 0 0 var(--space-small);
+  font-size: clamp(2rem, 6vw, 3rem);
+  letter-spacing: -0.02em;
+  color: var(--color-accent);
+}
+
+.tagline {
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--color-text-muted);
+}

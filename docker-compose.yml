@@ -1,0 +1,54 @@
+name: lecturerecall
+
+x-ai-service: &ai-service
+  build:
+    context: ./ai_service
+  image: lecturerecall-ai:dev
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://lecturerecall:lecturerecall@postgres:5432/lecturerecall
+    STORAGE_ROOT: /app/storage
+  volumes:
+    - ./storage:/app/storage
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: lecturerecall
+      POSTGRES_PASSWORD: lecturerecall
+      POSTGRES_DB: lecturerecall
+    ports:
+      - "127.0.0.1:5442:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lecturerecall -d lecturerecall"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  ai_worker:
+    <<: *ai-service
+    command: ["python", "-m", "ai_service.worker"]
+
+  ai_api:
+    <<: *ai-service
+    command:
+      - uvicorn
+      - ai_service.api:create_app_from_environment
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    ports:
+      - "127.0.0.1:8010:8000"
+
+volumes:
+  postgres-data:
