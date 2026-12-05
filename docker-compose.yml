@@ -8,8 +8,13 @@ x-ai-service: &ai-service
   environment:
     DATABASE_URL: postgresql://lecturerecall:lecturerecall@postgres:5432/lecturerecall
     STORAGE_ROOT: /app/storage
+    HF_HOME: /app/models/huggingface
+    HF_HUB_DISABLE_TELEMETRY: "1"
+    HF_HUB_DISABLE_XET: "1"
   volumes:
     - ./storage:/app/storage
+    - ./models:/app/models
+    - ./data:/app/data:ro
   depends_on:
     postgres:
       condition: service_healthy
@@ -34,6 +39,7 @@ services:
   ai_worker:
     <<: *ai-service
     command: ["python", "-m", "ai_service.worker"]
+    stop_grace_period: 60s
 
   ai_api:
     <<: *ai-service

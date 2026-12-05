@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 PLACEHOLDER_PREFIX = "change-me"
 MINIMUM_TOKEN_LENGTH = 32
+WORKER_JOB_KINDS = ("extract_audio", "transcribe")
 
 
 class SettingsError(Exception):
@@ -14,6 +15,8 @@ class SettingsError(Exception):
 class WorkerSettings:
     database_url: str
     storage_root: str
+    job_kinds: tuple[str, ...]
+    asr_model: str | None
 
 
 @dataclass(frozen=True)
@@ -40,10 +43,38 @@ def read_internal_api_token(environment: Mapping[str, str]) -> str:
     return token
 
 
+def read_worker_job_kinds(environment: Mapping[str, str]) -> tuple[str, ...]:
+    raw_value = environment.get("WORKER_JOB_KINDS", "").strip()
+    if not raw_value:
+        return WORKER_JOB_KINDS
+    kinds = tuple(kind.strip() for kind in raw_value.split(",") if kind.strip())
+    unknown_kinds = [kind for kind in kinds if kind not in WORKER_JOB_KINDS]
+    if unknown_kinds or not kinds:
+        raise SettingsError(
+            f"WORKER_JOB_KINDS must list some of: {', '.join(WORKER_JOB_KINDS)}. Got: {raw_value}"
+        )
+    return kinds
+
+
+def read_asr_model(environment: Mapping[str, str], job_kinds: tuple[str, ...]) -> str | None:
+    if "transcribe" not in job_kinds:
+        return None
+    try:
+        return read_required_setting(environment, "ASR_MODEL")
+    except SettingsError as error:
+        raise SettingsError(
+            f"{error} It names the faster-whisper model, for example small. To transcribe "
+            "somewhere else instead, set WORKER_JOB_KINDS=extract_audio."
+        ) from error
+
+
 def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerSettings:
+    job_kinds = read_worker_job_kinds(environment)
     return WorkerSettings(
         database_url=read_required_setting(environment, "DATABASE_URL"),
         storage_root=read_required_setting(environment, "STORAGE_ROOT"),
+        job_kinds=job_kinds,
+        asr_model=read_asr_model(environment, job_kinds),
     )
 
 

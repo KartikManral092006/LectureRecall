@@ -6,6 +6,7 @@ VALID_ENVIRONMENT = {
     "DATABASE_URL": "postgresql://user:password@localhost:5442/lecturerecall",
     "STORAGE_ROOT": "./storage",
     "INTERNAL_API_TOKEN": "f" * 64,
+    "ASR_MODEL": "small",
 }
 
 
@@ -51,4 +52,34 @@ def test_worker_settings_fail_when_database_url_is_missing() -> None:
     environment = {"STORAGE_ROOT": "./storage"}
 
     with pytest.raises(SettingsError, match="DATABASE_URL"):
+        load_worker_settings(environment)
+
+
+def test_worker_settings_run_every_job_kind_by_default() -> None:
+    settings = load_worker_settings(VALID_ENVIRONMENT)
+
+    assert settings.job_kinds == ("extract_audio", "transcribe")
+    assert settings.asr_model == "small"
+
+
+def test_worker_settings_fail_when_transcribing_without_a_speech_model() -> None:
+    environment = {**VALID_ENVIRONMENT, "ASR_MODEL": "change-me-chosen-in-phase-2"}
+
+    with pytest.raises(SettingsError, match="ASR_MODEL is not set.*WORKER_JOB_KINDS=extract_audio"):
+        load_worker_settings(environment)
+
+
+def test_worker_settings_do_not_need_a_speech_model_when_only_extracting_audio() -> None:
+    environment = {**VALID_ENVIRONMENT, "ASR_MODEL": "", "WORKER_JOB_KINDS": " extract_audio "}
+
+    settings = load_worker_settings(environment)
+
+    assert settings.job_kinds == ("extract_audio",)
+    assert settings.asr_model is None
+
+
+def test_worker_settings_refuse_an_unknown_job_kind() -> None:
+    environment = {**VALID_ENVIRONMENT, "WORKER_JOB_KINDS": "extract_audio,translate"}
+
+    with pytest.raises(SettingsError, match="WORKER_JOB_KINDS must list some of"):
         load_worker_settings(environment)

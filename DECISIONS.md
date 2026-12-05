@@ -294,3 +294,188 @@ React attached the listener, it seeks straight away.
   JavaScript, but changing it reloads the video, and Phase 2A needs a client player anyway.
 - Trade-off: a little client code, and a missed `loadedmetadata` event had to be handled
   explicitly (the `readyState` check).
+
+## 022: The job queue is the jobs table
+
+**Phase 2A.** The worker takes work from the `jobs` table. There is no separate queue service.
+
+- A claim is one statement: `UPDATE jobs SET status = 'running', attempts = attempts + 1 ...
+  WHERE id = (SELECT id ... WHERE status = 'queued' AND run_after <= now() ... ORDER BY run_after,
+  id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ...`. Two workers claiming at the same moment lock
+  different rows; a row another worker has locked is skipped, not waited for.
+- The attempt is counted when the job is claimed, so a job that crashes the worker every time
+  still uses up its attempts.
+- A failed attempt saves the error (first 2000 characters) in `last_error` and puts the job back
+  with `run_after = now() + 60 s × 2^(attempts − 1)`: 60 s after the first failure, 120 s after
+  the second. The third failure (`max_attempts`, default 3) marks the job and its lecture
+  `failed`.
+- The worker runs one job at a time and looks for new work every 5 seconds when idle.
+- Alternatives: Celery or RQ with Redis (another service to run, and job state would live
+  outside the database the web app reads); `LISTEN/NOTIFY` to wake the worker instantly (not
+  needed when jobs take minutes).
+- Trade-off: up to 5 seconds before a new job starts, and a database query every 5 seconds while
+  idle.
+
+## 023: Heartbeats, stale jobs and the ownership check
+
+**Phase 2A.** A job can be left `running` by a worker that died (killed, crashed, laptop
+closed). These rules release it without ever letting two workers write the same job.
+
+- While a job runs, a background thread with its own connection sets `updated_at = now()` every
+  20 seconds.
+- Before each claim, the worker releases jobs that are `running` but have not been touched for
+  120 seconds: they go back to `queued` if attempts remain, otherwise they and their lectures are
+  marked `failed`. `last_error` says the worker stopped responding.
+- Every write a job makes to its own row (`progress`, `done`, heartbeat, failure) has
+  `WHERE id = ... AND status = 'running' AND attempts = <attempts when claimed>`. A worker that
+  comes back after its job was released finds no matching row, raises `JobNoLongerOwnedError`
+  inside the transaction, and its segments are rolled back with it.
+- SIGTERM or SIGINT (`docker compose stop`, Ctrl-C) sets a stop flag. Transcription checks it
+  after every segment, the job is put back in the queue, and the attempt is given back: stopping
+  on purpose is not a failure. faster-whisper hands back segments one 30-second chunk at a time,
+  so noticing the flag can take as long as decoding one chunk. Docker's default 10 seconds before
+  SIGKILL is too short for that with larger models on a CPU, so the worker has
+  `stop_grace_period: 60s`.
+- Alternative: hold a session-level advisory lock for the whole job; Postgres releases it when
+  the connection drops. It reacts instantly to crashes, but only for a dropped connection, not a
+  hung process, and the lock is invisible in the jobs table.
+- Trade-off: after a hard kill the job waits up to 2 minutes before another worker resumes it. A
+  worker that is paused for more than 2 minutes (a sleeping laptop) loses its job and redoes at
+  most one window.
+
+## 024: Transcribing in 10-minute windows, saving after each
+
+**Phase 2A.** Given a file path, faster-whisper decodes the whole recording into memory first
+(`decode_audio` in `faster_whisper/audio.py`). Instead, `transcription.py` reads the 16 kHz mono
+WAV with the `wave` module one 600-second window at a time and gives faster-whisper the samples.
+
+- Segments that end in the last 30 seconds of a window are dropped. The next window starts where
+  the last kept segment ended, so a sentence cut by the window edge is transcribed whole in the
+  next window.
+- After each window, one transaction inserts its segments and saves `progress`
+  (`asr_model`, `next_start_seconds`, `next_segment_index`) on the job. The last window instead
+  marks the lecture `transcribed` (with `asr_model`) and the job `done` in the same transaction.
+- A restarted job reads `progress` and continues from `next_start_seconds` with segment numbers
+  from `next_segment_index`. At most one window is redone. Duplicates are impossible: segments and
+  progress are committed together, and `(lecture_id, asr_model, segment_index)` is unique.
+- Starting at window 0 deletes existing segments for that lecture and model first, so a
+  re-transcription replaces the old one. `progress` from a different model is ignored.
+- Alternative: one `transcribe()` call on the whole file. Simpler and keeps Whisper's running
+  context across the lecture, but memory grows with lecture length and a restart starts over.
+- Trade-off: Whisper's context (the text it has just written, see 025) starts fresh every 10
+  minutes, and each window boundary costs up to 30 seconds of audio transcribed twice.
+
+## 025: A glossary as Whisper's initial prompt
+
+**Phase 2A.** If `data/glossary/<COURSE>.txt` exists, its terms become the initial prompt:
+`Glossary: semaphore, mutex, critical section.` Blank lines are ignored and the prompt is cut to
+the terms that fit in 200 Whisper tokens (counted with the model's own tokenizer), keeping the
+first terms. The worker logs a warning when terms are dropped.
+
+- What faster-whisper 1.2.1 does with it (`transcribe.py`, `generate_segments` and `get_prompt`):
+  the prompt's tokens are put at the start of the running list of previous text. Each 30-second
+  chunk is decoded with the last 223 tokens of that list (half of Whisper's 448-token context,
+  minus one) as its prompt. As new text is decoded, the glossary slides out of those 223 tokens,
+  first terms first. A temperature fallback above `prompt_reset_on_temperature` (0.5) also drops
+  it.
+- So the glossary steers the first few chunks of each `transcribe()` call. Because of 024, that
+  call happens at the start of every 10-minute window.
+- Alternative: faster-whisper's `hotwords`, which is placed in front of the previous text for
+  every chunk instead of only the first ones. A candidate for the Phase 2B comparison.
+- Trade-off: a prompt can push Whisper to write a glossary term that was not said, most often in
+  silence or unclear audio. Phase 2B measures whether the glossary helps or hurts.
+
+## 026: Voice activity detection on, device and language chosen automatically
+
+**Phase 2A.** `vad_filter=True`: faster-whisper's Silero VAD removes stretches without speech
+before decoding, and timestamps are mapped back to the original audio. `device="auto"` and
+`compute_type="auto"` use a CUDA GPU when there is one (the notebook) and the CPU otherwise (the
+Docker image has no CUDA).
+
+- Whisper tends to invent text in long silences ("thank you for watching"). Lectures have such
+  silences: board work, setup, breaks.
+- Language is left to faster-whisper's default: detected once per `transcribe()` call, from the
+  first 30 seconds of speech, so once per 10-minute window (024). In the synthetic end-to-end
+  test the window was detected as English and its Hindi part came out as English text.
+  `multilingual=True` detects the language for every 30-second chunk instead; it is not turned
+  on until Phase 2B measures it on real Hindi and Hinglish clips.
+- Alternative: no VAD (nothing is cut, but more invented text in silences).
+- Trade-off: VAD can clip the soft start of a sentence. Phase 2B can compare both.
+
+## 027: Transcripts made elsewhere and imported
+
+**Phase 2A.** `notebooks/transcribe_batch.ipynb` runs the same `transcription.py` on a free GPU
+and writes one JSON file per lecture. `python -m ai_service.import_transcript FILE...` loads them.
+
+- File format (`format_version` 1): `course_code`, `lecture_number`, `asr_model`,
+  `audio_duration_seconds` and `segments` (`start_seconds`, `end_seconds`, `text`).
+- The notebook saves a `.progress` file after every window and resumes from it, so a Colab
+  session that disconnects loses at most one window.
+- Import validation: every field present with the right type (`true` is not a number), no empty
+  text, no negative or reversed times, starts in order, nothing ending more than 1 s after the
+  audio, the lecture exists, and the audio duration matches the lecture's within
+  max(5 s, 1 %). Not exact, because the extracted WAV can be shorter than the duration ffprobe
+  reads from the video container: 6.0 s shorter for the 19-minute synthetic test lecture. Each file is imported in its own transaction; a bad file is reported and the
+  others still load.
+- So the laptop does not transcribe the same lecture at the same time, the worker can be limited
+  with `WORKER_JOB_KINDS=extract_audio`. The import deletes a queued `transcribe` job for the
+  lecture and refuses while one is running.
+- If audio extraction runs after a transcript was imported, it saves the audio path but does not
+  queue a new transcription.
+- Alternative: let the notebook write to the database directly. It would need the database on
+  the internet, or a tunnel, plus credentials in the notebook.
+- Trade-off: moving audio up and JSON down by hand.
+
+## 028: Python tests use a real Postgres test database
+
+**Phase 2A.** Queue locking cannot be tested without Postgres. `ai_service/tests/conftest.py`
+drops and recreates `lecturerecall_test` (or `TEST_DATABASE_URL`) on the compose Postgres once
+per pytest run and applies every migration with `EMBEDDING_DIMENSIONS` 768. Each test starts
+with empty tables. Database tests are skipped, with a message, when Postgres is not reachable.
+
+- The database name must end in `_test`; anything else is refused before it is dropped.
+- Alternative: mock the connection (would not test `SKIP LOCKED`), or testcontainers (starts a
+  new container for every run; slower and needs the Docker socket).
+- Trade-off: `pytest` needs `docker compose up` for full coverage.
+
+## 029: Speech models are cached in models/
+
+**Phase 2A.** The containers set `HF_HOME=/app/models/huggingface`, and `./models` is mounted
+there, so a model downloads once and survives image rebuilds. `HF_HUB_DISABLE_TELEMETRY=1`.
+`./data` is mounted read-only for glossaries. `numpy` is pinned to 2.4.x because 2.5 needs Python
+3.12, and the host only promises 3.11+.
+
+- Trade-off: `models/` grows with each model tried. It is git-ignored; delete what you no longer
+  need.
+
+## 030: The transcript panel follows the video
+
+**Phase 2A.** The lecture page loads the segments of the lecture's `asr_model` on the server and
+passes them to the `LectureViewer` client component, which renders the video and the
+`TranscriptPanel` side by side (stacked on narrow screens).
+
+- The active line is the last segment that starts at or before `currentTime`, updated on the
+  video's `timeupdate` and `seeked` events. Between two segments, the previous one stays lit.
+- Clicking a line sets `currentTime` to its start and plays. Lines are buttons, so they work with
+  the keyboard; the active one has `aria-current="time"`.
+- The list scrolls only when the active line is out of view, and scrolls without animation when
+  the user prefers reduced motion.
+- Alternative: a WebVTT `<track>` with `cuechange` events. It gives captions for free, but the
+  panel would still need its own list, and VTT would need its own route with the access check.
+- Trade-off: browsers fire `timeupdate` only a few times a second, so the highlight can trail
+  the voice by a fraction of a second.
+
+## 031: Model downloads use plain HTTP
+
+**Phase 2A.** The containers set `HF_HUB_DISABLE_XET=1`, so huggingface_hub downloads model files
+over plain HTTPS instead of its newer Xet transfer.
+
+- In the first end-to-end run the Xet transfer of `faster-whisper-base` stopped part-way and
+  reported no error. The heartbeat kept the job alive, so it would have stayed `running` for
+  ever. With plain HTTPS the download continued normally.
+- A plain download that stalls fails after `HF_HUB_DOWNLOAD_TIMEOUT` (10 s by default), so the
+  attempt fails and is retried later (022) instead of holding the job.
+- Alternative: keep Xet (faster for very large files) and add our own timeout around model
+  loading.
+- Trade-off: possibly slower first downloads of large models. Each model downloads only once
+  (029).

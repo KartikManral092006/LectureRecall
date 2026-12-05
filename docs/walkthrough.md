@@ -156,3 +156,104 @@ wrote the MP4 index at the end of the file, Chrome then asks for a range near th
 asks for a range starting at the byte where second 872 begins. Each seek starts a new range
 request and abandons the previous one, which closes that file stream. The browser never needs
 the whole file.
+
+## Phase 2A: job queue, transcription and the transcript panel
+
+### The worker loop
+
+```
+python -m ai_service.worker   (the ai_worker container)
+  -> reads DATABASE_URL, STORAGE_ROOT, WORKER_JOB_KINDS (default: extract_audio,transcribe)
+     and ASR_MODEL (needed only when transcribe is one of the kinds)
+  -> loop until SIGTERM / SIGINT:
+       release stale jobs: running, updated_at older than 120 s
+         attempts left -> queued again        none left -> job and lecture failed
+       claim one job:
+         UPDATE jobs SET status = 'running', attempts = attempts + 1
+          WHERE id = (SELECT id FROM jobs WHERE status = 'queued' AND run_after <= now()
+                       AND kind = ANY(<job kinds>) ORDER BY run_after, id
+                       LIMIT 1 FOR UPDATE SKIP LOCKED)
+       nothing to do -> wait 5 s
+       run the job while a heartbeat thread sets updated_at every 20 s
+         finished        -> the job marked itself done in its last transaction
+         stop requested  -> queued again, attempt given back
+         error           -> last_error saved; queued again after 60 s, then 120 s;
+                            the third failure marks the job and the lecture failed
+```
+
+Every write a job makes to its row checks `status = 'running' AND attempts = <attempts when
+claimed>`, so a worker whose job was released and taken over cannot overwrite the new owner.
+
+### extract_audio
+
+```
+job extract_audio, lecture 12
+  -> ffmpeg -i storage/courses/CS-OS-2026/lecture-012/video.mp4
+            -vn -ac 1 -ar 16000 -c:a pcm_s16le  .../lecture-012/audio.wav.partial
+  -> rename audio.wav.partial -> audio.wav
+  -> one transaction:
+       lectures.audio_path = 'courses/CS-OS-2026/lecture-012/audio.wav'
+       if the lecture has no transcript yet:
+         lectures.status = 'audio_extracted'
+         INSERT INTO jobs (kind 'transcribe')   (skipped if one is already queued or running)
+       jobs.status = 'done'
+```
+
+### transcribe
+
+```
+job transcribe, lecture 12, progress {} or {asr_model, next_start_seconds, next_segment_index}
+  -> load the faster-whisper model named by ASR_MODEL (cached in models/huggingface)
+  -> data/glossary/CS-OS-2026.txt, if present -> "Glossary: semaphore, mutex, ..."
+     (at most 200 Whisper tokens)
+  -> start at 0, or at progress.next_start_seconds if progress is for the same model
+  -> for each 600-second window of audio.wav (read from disk, not the whole file):
+       faster-whisper with the glossary prompt and voice activity detection
+       keep segments that end at least 30 s before the window's end
+       (the last window keeps everything)
+       one transaction:
+         first window only: DELETE old segments of this lecture and model
+         INSERT INTO transcript_segments (lecture_id, asr_model, segment_index, start, end, text)
+         not the last window: jobs.progress = {asr_model, next_start_seconds, next_segment_index}
+         last window:         lectures.status = 'transcribed', lectures.asr_model = <model>,
+                              jobs.status = 'done'
+       the next window starts where the last kept segment ended
+```
+
+If the worker is killed, everything up to the last committed window is kept. Another worker
+picks the job up after 120 s without a heartbeat and continues from `progress`. If it is stopped
+with `docker compose stop`, it notices within one segment and puts the job straight back.
+
+### Transcribing on a free GPU instead
+
+```
+laptop: storage/.../lecture-012/audio.wav  ->  upload as LectureRecall/audio/lecture-012.wav
+notebooks/transcribe_batch.ipynb (Colab or Kaggle, GPU)
+  -> the same transcription.py, the same windows, glossary and VAD
+  -> LectureRecall/transcripts/CS-OS-2026-lecture-012.json
+       (saved after every window as .progress, so a disconnect resumes)
+laptop: copy the JSON into storage/transcripts/, then
+  docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/*.json
+  -> validate the file (fields, types, times, duration within max(5 s, 1 %) of the lecture)
+  -> one transaction per file:
+       refuse if a transcribe job for the lecture is running; delete a queued one
+       replace the segments for that lecture and model, mark the lecture transcribed
+```
+
+Run the local worker with `WORKER_JOB_KINDS=extract_audio` while the notebook does the
+transcription, so both do not transcribe the same lecture.
+
+### The transcript panel
+
+```
+GET /lectures/12
+  -> lecture access check (Phase 1B)
+  -> lecture.asr_model set? SELECT segment_index, start_seconds, end_seconds, text
+                              FROM transcript_segments
+                             WHERE lecture_id = 12 AND asr_model = <lecture.asr_model>
+                             ORDER BY segment_index
+  -> LectureViewer (client): <video> on the left, TranscriptPanel on the right
+       timeupdate / seeked -> active line = last segment with start <= currentTime
+                              scroll it into view if it is not visible
+       click a line        -> video.currentTime = segment start, play()
+```

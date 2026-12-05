@@ -1,13 +1,29 @@
 import logging
 import signal
 import threading
+from functools import lru_cache
 
 import psycopg
+from faster_whisper import WhisperModel
 
+from ai_service.extract_audio_job import run_extract_audio
+from ai_service.heartbeat import keep_job_alive
+from ai_service.job_context import JobContext
+from ai_service.job_queue import (
+    Job,
+    claim_next_job,
+    record_failure,
+    release_stale_jobs,
+    requeue_after_stop,
+)
+from ai_service.programs import run_program
 from ai_service.settings import load_worker_settings
+from ai_service.transcribe_job import run_transcribe
+from ai_service.transcription import StopRequestedError, load_whisper_model
 
 IDLE_WAIT_SECONDS = 5.0
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+JOB_HANDLERS = {"extract_audio": run_extract_audio, "transcribe": run_transcribe}
 
 logger = logging.getLogger("ai_service.worker")
 
@@ -21,9 +37,57 @@ def stop_on_termination_signals(stop_requested: threading.Event) -> None:
     signal.signal(signal.SIGINT, request_stop)
 
 
-def run_until_stopped(stop_requested: threading.Event, idle_wait_seconds: float) -> None:
-    while not stop_requested.is_set():
-        stop_requested.wait(idle_wait_seconds)
+@lru_cache(maxsize=1)
+def load_cached_speech_model(model_name: str) -> WhisperModel:
+    logger.info("loading speech model %s", model_name)
+    return load_whisper_model(model_name)
+
+
+def describe_error(error: Exception) -> str:
+    return f"{type(error).__name__}: {error}"
+
+
+def run_job(context: JobContext, job: Job) -> None:
+    logger.info(
+        "job %s: %s for lecture %s, attempt %s of %s",
+        job.id,
+        job.kind,
+        job.lecture_id,
+        job.attempts,
+        job.max_attempts,
+    )
+    handler = JOB_HANDLERS[job.kind]
+    try:
+        with keep_job_alive(context.settings.database_url, job):
+            handler(context, job)
+    except StopRequestedError:
+        requeue_after_stop(context.connection, job)
+        logger.info("job %s put back in the queue because the worker is stopping", job.id)
+    except Exception as error:
+        logger.exception("job %s failed", job.id)
+        record_failure(context.connection, job, describe_error(error))
+    else:
+        logger.info("job %s done", job.id)
+
+
+def take_next_job(connection: psycopg.Connection, job_kinds: tuple[str, ...]) -> Job | None:
+    released = release_stale_jobs(connection)
+    if released.requeued_job_ids or released.failed_job_ids:
+        logger.warning(
+            "released stale jobs: requeued %s, failed %s",
+            released.requeued_job_ids,
+            released.failed_job_ids,
+        )
+    return claim_next_job(connection, job_kinds)
+
+
+def run_until_stopped(context: JobContext, idle_wait_seconds: float = IDLE_WAIT_SECONDS) -> None:
+    while not context.stop_requested.is_set():
+        job = take_next_job(context.connection, context.settings.job_kinds)
+        if job is None:
+            context.stop_requested.wait(idle_wait_seconds)
+            continue
+        run_job(context, job)
 
 
 def main() -> None:
@@ -34,8 +98,19 @@ def main() -> None:
     with psycopg.connect(settings.database_url, autocommit=True) as connection:
         server_version = connection.execute("SHOW server_version").fetchone()[0]
         logger.info("connected to postgres %s", server_version)
-        logger.info("worker started")
-        run_until_stopped(stop_requested, IDLE_WAIT_SECONDS)
+        logger.info(
+            "worker started: job kinds %s, speech model %s",
+            ", ".join(settings.job_kinds),
+            settings.asr_model or "not needed",
+        )
+        context = JobContext(
+            connection=connection,
+            settings=settings,
+            stop_requested=stop_requested,
+            load_speech_model=load_cached_speech_model,
+            run_program=run_program,
+        )
+        run_until_stopped(context)
     logger.info("worker stopped")
 
 

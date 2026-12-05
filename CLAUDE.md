@@ -63,7 +63,11 @@ npm run build
 - Tests read like specifications: Python `test_<behaviour>_<condition>`, JavaScript
   `test("<behaviour> when <condition>")`.
 - Tests never call a real LLM and never download models. Use `FakeLLMClient` and small fake
-  embedding and reranking functions.
+  embedding and reranking functions, and `FakeWhisperModel` (ai_service/tests/fakes.py) for
+  speech.
+- Python database tests run against `lecturerecall_test` on the compose Postgres (or
+  `TEST_DATABASE_URL`, whose name must end in `_test`), recreated once per pytest run from the
+  migrations. They are skipped when Postgres is not running (DECISIONS 028).
 
 ## Architecture
 
@@ -93,7 +97,7 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
   tests with `node --test`. Next.js 16 differs from older versions: read the guide in
   `web/node_modules/next/dist/docs/` before using a Next.js API (see web/AGENTS.md).
 - ai_service/: Python 3.12 in Docker (3.11+ on the host), FastAPI and uvicorn for ai_api,
-  psycopg 3 for the database. Later phases add faster-whisper (2A), jiwer (2B),
+  psycopg 3 for the database, faster-whisper for transcription. Later phases add jiwer (2B),
   sentence-transformers and rank-bm25 (3A).
 - One Docker image (`ai_service/Dockerfile`, with ffmpeg) runs both ai_api and ai_worker.
   The host also needs ffmpeg: `npm run import-lecture` reads durations with ffprobe.
@@ -131,7 +135,10 @@ lecturerecall/
 │   ├── requirements.txt        runtime dependencies of the containers
 │   ├── settings.py
 │   ├── api.py                  ai_api FastAPI app
-│   ├── worker.py               ai_worker entry point
+│   ├── worker.py               ai_worker entry point: the job loop
+│   ├── job_queue.py            claim, retry, release and finish jobs (DECISIONS 022, 023)
+│   ├── transcription.py        audio windows and faster-whisper; also used by the notebook
+│   ├── import_transcript.py    loads transcript JSON from the notebook
 │   ├── training/               embedding fine-tuning (Phase 5)
 │   └── tests/
 ├── database/migrations/        001_enable_pgvector.sql, 002_..., applied by npm run migrate
@@ -142,9 +149,10 @@ lecturerecall/
 │   ├── asr/, retrieval/, answers/, pilot/    evaluation code (Python)
 │   └── results/<area>/<timestamp>/           results.json and summary.md, generated
 ├── notebooks/                  GPU notebooks: transcription batches, fine-tuning
-├── models/                     fine-tuned models, git-ignored
+├── models/                     downloaded and fine-tuned models, git-ignored
 ├── storage/                    videos and audio, git-ignored, shared with both containers
-│   └── courses/<code>/lecture-<NNN>/video.mp4   one folder per lecture (DECISIONS 017)
+│   └── courses/<code>/lecture-<NNN>/video.mp4   one folder per lecture (DECISIONS 017),
+│                                                 audio.wav next to it (Phase 2A)
 └── docs/
     ├── walkthrough.md
     ├── permissions.md          who allowed which recordings to be used, and conditions
@@ -157,7 +165,8 @@ Python code runs from the repository root as modules: `python -m ai_service.work
 ## Runtime settings
 
 Root `.env` (copied from `.env.example`) is read by docker compose and by host-side Python.
-docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the containers.
+docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the containers, and sets
+`HF_HOME=/app/models/huggingface` so downloaded speech models persist in `models/`.
 
 | variable                     | used by            | meaning                                     |
 |------------------------------|--------------------|---------------------------------------------|
@@ -166,6 +175,7 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `INTERNAL_API_TOKEN`         | ai_api, web        | shared secret, at least 32 characters       |
 | `STORAGE_ROOT`               | all                | folder holding videos and audio             |
 | `ASR_MODEL`                  | worker             | faster-whisper model name (Phase 2A)        |
+| `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027)    |
 | `EMBEDDING_MODEL`            | api, worker        | sentence-transformers model (Phase 3A)      |
 | `RERANKER_MODEL`             | api                | cross-encoder model (Phase 3A)              |
 | `LLM_API_KEY`, `LLM_MODEL`   | api, training      | answer and generation model (Phase 4)       |
@@ -335,6 +345,7 @@ cd web && npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
 cd web && npm run add-member -- --course CS-OS-2026 --email student@example.com --role student
 cd web && npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
 cd web && npm run dev
+docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

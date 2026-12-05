@@ -4,8 +4,10 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 1B. Teachers' recordings can be imported and played by course members, with
-jumps to any moment (`/lectures/12?t=872`). No transcription or AI yet.
+**Status:** Phase 2A. Imported lectures are transcribed with faster-whisper by a background
+worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
+the video: the line being spoken is highlighted, and clicking a line jumps there. Transcription
+quality has not been measured yet (Phase 2B).
 
 ## Quick start
 
@@ -18,7 +20,9 @@ cp web/.env.example web/.env.local
 openssl rand -hex 32
 ```
 
-Put the generated value in `INTERNAL_API_TOKEN` in both `.env` and `web/.env.local`. Generate
+Put the generated value in `INTERNAL_API_TOKEN` in both `.env` and `web/.env.local`. Set
+`ASR_MODEL` in `.env` to a faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`,
+`turbo`, ...). It is downloaded into `models/` the first time the worker transcribes. Generate
 a second one with `openssl rand -base64 32` for `BETTER_AUTH_SECRET` in `web/.env.local`, and
 fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from a Google Cloud OAuth client
 (type: Web application, redirect URI `http://localhost:3000/api/auth/callback/google`).
@@ -45,12 +49,31 @@ The video is copied into `storage/` (never committed) and appears on the course 
 `.mp4` and `.webm` are accepted; convert other formats first, for example
 `ffmpeg -i lecture.mkv -c copy lecture.mp4`.
 
+The worker then extracts the audio and transcribes it; follow it with
+`docker compose logs -f ai_worker`. Progress is saved every 10 minutes of audio, so stopping or
+restarting the worker does not start a lecture over.
+
+Optional: a course glossary in `data/glossary/<COURSE-CODE>.txt`, one technical term per line,
+is given to Whisper as a hint (DECISIONS 025).
+
+### Transcribing on a free GPU
+
+If your laptop is too slow, set `WORKER_JOB_KINDS=extract_audio` in `.env` and restart the worker
+(`docker compose up -d ai_worker`), so it only extracts audio. Then follow
+[notebooks/transcribe_batch.ipynb](notebooks/transcribe_batch.ipynb) on Colab or Kaggle (only if
+[docs/permissions.md](docs/permissions.md) allows it) and import the JSON files it writes:
+
+```bash
+docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
+```
+
 ## Checks
 
 ```bash
 uv venv --python 3.12
 source .venv/bin/activate
 uv pip install -r requirements-dev.txt
+docker compose up -d postgres
 pytest
 ruff check .
 ruff format --check .

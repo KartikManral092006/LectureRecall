@@ -51,17 +51,6 @@ export function lectureVideoPath(courseCode, lectureNumber, extension) {
   return `${lectureFolder(courseCode, lectureNumber)}/video${extension}`;
 }
 
-export function formatDuration(totalSeconds) {
-  const wholeSeconds = Math.floor(totalSeconds);
-  const hours = Math.floor(wholeSeconds / 3600);
-  const minutes = Math.floor((wholeSeconds % 3600) / 60);
-  const paddedSeconds = String(wholeSeconds % 60).padStart(2, "0");
-  if (hours === 0) {
-    return `${minutes}:${paddedSeconds}`;
-  }
-  return `${hours}:${String(minutes).padStart(2, "0")}:${paddedSeconds}`;
-}
-
 export function lectureStatusLabel(status) {
   return STATUS_LABELS[status] ?? status;
 }
@@ -97,12 +86,13 @@ function lectureFromRow(row) {
     videoPath: row.video_path,
     durationSeconds: row.duration_seconds,
     status: row.status,
+    asrModel: row.asr_model,
   };
 }
 
 export async function listLecturesForCourse(database, courseId) {
   const result = await database.query(
-    `SELECT id, course_id, number, title, video_path, duration_seconds, status
+    `SELECT id, course_id, number, title, video_path, duration_seconds, status, asr_model
        FROM lectures
       WHERE course_id = $1
       ORDER BY number`,
@@ -114,7 +104,7 @@ export async function listLecturesForCourse(database, courseId) {
 export async function findLectureForMember(database, userId, lectureId) {
   const result = await database.query(
     `SELECT lectures.id, lectures.course_id, lectures.number, lectures.title,
-            lectures.video_path, lectures.duration_seconds, lectures.status,
+            lectures.video_path, lectures.duration_seconds, lectures.status, lectures.asr_model,
             courses.code AS course_code, courses.title AS course_title, course_members.role
        FROM lectures
        JOIN courses ON courses.id = lectures.course_id

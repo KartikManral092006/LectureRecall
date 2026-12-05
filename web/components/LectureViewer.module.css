@@ -1,0 +1,19 @@
+.viewer {
+  display: grid;
+  gap: var(--space-medium);
+  margin-top: var(--space-medium);
+}
+
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  background: #000000;
+}
+
+@media (min-width: 64rem) {
+  .viewer {
+    grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr);
+  }
+}

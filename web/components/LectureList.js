@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { formatDuration, lecturePagePath, lectureStatusLabel } from "@/lib/lectures.js";
+import { lecturePagePath, lectureStatusLabel } from "@/lib/lectures.js";
+import { formatDuration } from "@/lib/time.js";
 import styles from "./LectureList.module.css";
 import ui from "./ui.module.css";
 

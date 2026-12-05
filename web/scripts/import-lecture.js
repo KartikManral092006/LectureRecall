@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { runScript, withDatabaseClient } from "../lib/database-client.js";
 import { importLecture } from "../lib/lecture-import.js";
-import { formatDuration } from "../lib/lectures.js";
+import { formatDuration } from "../lib/time.js";
 import { readStorageRoot } from "../lib/settings.js";
 import { browserPlaybackWarning, probeVideo } from "../lib/video-probe.js";
 

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   findLectureForMember,
-  formatDuration,
   lecturePagePath,
   lectureStatusLabel,
   lectureVideoPath,
@@ -24,6 +23,7 @@ const lectureRow = {
   video_path: "courses/CS-OS/lecture-003/video.mp4",
   duration_seconds: 3725.4,
   status: "imported",
+  asr_model: null,
 };
 
 function fakeDatabase(rows) {
@@ -81,18 +81,6 @@ test("lectureVideoPath puts each lecture in its own zero-padded folder", () => {
   );
 });
 
-test("formatDuration shows minutes and seconds when shorter than an hour", () => {
-  assert.equal(formatDuration(0), "0:00");
-  assert.equal(formatDuration(59.9), "0:59");
-  assert.equal(formatDuration(2710), "45:10");
-});
-
-test("formatDuration shows hours when an hour or longer", () => {
-  assert.equal(formatDuration(3600), "1:00:00");
-  assert.equal(formatDuration(3725.4), "1:02:05");
-  assert.equal(formatDuration(36000), "10:00:00");
-});
-
 test("lectureStatusLabel gives readable text for every status", () => {
   assert.equal(lectureStatusLabel("imported"), "Imported");
   assert.equal(lectureStatusLabel("audio_extracted"), "Audio extracted");
@@ -145,6 +133,7 @@ test("listLecturesForCourse returns lectures in number order with readable field
       videoPath: "courses/CS-OS/lecture-003/video.mp4",
       durationSeconds: 3725.4,
       status: "imported",
+      asrModel: null,
     },
   ]);
   assert.match(database.queries[0].sql, /ORDER BY number/);
