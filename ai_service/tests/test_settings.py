@@ -1,12 +1,20 @@
 import pytest
 
-from ai_service.settings import SettingsError, load_api_settings, load_worker_settings
+from ai_service.settings import (
+    EmbeddingSettings,
+    SettingsError,
+    load_api_settings,
+    load_worker_settings,
+)
 
 VALID_ENVIRONMENT = {
     "DATABASE_URL": "postgresql://user:password@localhost:5442/lecturerecall",
     "STORAGE_ROOT": "./storage",
     "INTERNAL_API_TOKEN": "f" * 64,
     "ASR_MODEL": "small",
+    "EMBEDDING_MODEL": "intfloat/multilingual-e5-base",
+    "EMBEDDING_DIMENSIONS": "768",
+    "RERANKER_MODEL": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
 }
 
 
@@ -16,6 +24,25 @@ def test_api_settings_load_when_all_values_are_valid() -> None:
     assert settings.database_url == VALID_ENVIRONMENT["DATABASE_URL"]
     assert settings.storage_root == "./storage"
     assert settings.internal_api_token == "f" * 64
+    assert settings.embedding == EmbeddingSettings("intfloat/multilingual-e5-base", 768)
+    assert settings.reranker_model == "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+
+
+def test_api_settings_fail_when_the_reranker_is_still_a_placeholder() -> None:
+    environment = {**VALID_ENVIRONMENT, "RERANKER_MODEL": "change-me-chosen-in-phase-3a"}
+
+    with pytest.raises(SettingsError, match="RERANKER_MODEL is not set"):
+        load_api_settings(environment)
+
+
+@pytest.mark.parametrize("dimensions", ["0", "2001", "768.0", "seven", "²"])
+def test_api_settings_fail_when_embedding_dimensions_is_not_a_size_pgvector_can_index(
+    dimensions: str,
+) -> None:
+    environment = {**VALID_ENVIRONMENT, "EMBEDDING_DIMENSIONS": dimensions}
+
+    with pytest.raises(SettingsError, match="EMBEDDING_DIMENSIONS must be a whole number"):
+        load_api_settings(environment)
 
 
 def test_worker_settings_do_not_need_the_internal_token() -> None:
@@ -58,8 +85,16 @@ def test_worker_settings_fail_when_database_url_is_missing() -> None:
 def test_worker_settings_run_every_job_kind_by_default() -> None:
     settings = load_worker_settings(VALID_ENVIRONMENT)
 
-    assert settings.job_kinds == ("extract_audio", "transcribe")
+    assert settings.job_kinds == ("extract_audio", "transcribe", "chunk_and_embed")
     assert settings.asr_model == "small"
+    assert settings.embedding == EmbeddingSettings("intfloat/multilingual-e5-base", 768)
+
+
+def test_worker_settings_fail_when_indexing_without_an_embedding_model() -> None:
+    environment = {**VALID_ENVIRONMENT, "EMBEDDING_MODEL": "change-me-chosen-in-phase-3a"}
+
+    with pytest.raises(SettingsError, match="EMBEDDING_MODEL is not set"):
+        load_worker_settings(environment)
 
 
 def test_worker_settings_fail_when_transcribing_without_a_speech_model() -> None:
@@ -70,12 +105,18 @@ def test_worker_settings_fail_when_transcribing_without_a_speech_model() -> None
 
 
 def test_worker_settings_do_not_need_a_speech_model_when_only_extracting_audio() -> None:
-    environment = {**VALID_ENVIRONMENT, "ASR_MODEL": "", "WORKER_JOB_KINDS": " extract_audio "}
+    environment = {
+        **VALID_ENVIRONMENT,
+        "ASR_MODEL": "",
+        "EMBEDDING_MODEL": "",
+        "WORKER_JOB_KINDS": " extract_audio ",
+    }
 
     settings = load_worker_settings(environment)
 
     assert settings.job_kinds == ("extract_audio",)
     assert settings.asr_model is None
+    assert settings.embedding is None
 
 
 def test_worker_settings_refuse_an_unknown_job_kind() -> None:

@@ -6,7 +6,7 @@ import { getDatabase } from "./database.js";
 import { findLectureForMember } from "./lectures.js";
 import { signInPath } from "./navigation.js";
 
-function courseAccessDependencies() {
+export function courseAccessDependencies() {
   return {
     getCurrentUser,
     findMembership: (userId, courseId) => findMembership(getDatabase(), userId, courseId),

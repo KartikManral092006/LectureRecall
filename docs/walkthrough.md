@@ -163,8 +163,10 @@ the whole file.
 
 ```
 python -m ai_service.worker   (the ai_worker container)
-  -> reads DATABASE_URL, STORAGE_ROOT, WORKER_JOB_KINDS (default: extract_audio,transcribe)
-     and ASR_MODEL (needed only when transcribe is one of the kinds)
+  -> reads DATABASE_URL, STORAGE_ROOT,
+     WORKER_JOB_KINDS (default: extract_audio,transcribe,chunk_and_embed),
+     ASR_MODEL (needed only when transcribe is one of the kinds) and
+     EMBEDDING_MODEL, EMBEDDING_DIMENSIONS (needed only when chunk_and_embed is one of them)
   -> loop until SIGTERM / SIGINT:
        release stale jobs: running, updated_at older than 120 s
          attempts left -> queued again        none left -> job and lecture failed
@@ -216,7 +218,7 @@ job transcribe, lecture 12, progress {} or {asr_model, next_start_seconds, next_
          INSERT INTO transcript_segments (lecture_id, asr_model, segment_index, start, end, text)
          not the last window: jobs.progress = {asr_model, next_start_seconds, next_segment_index}
          last window:         lectures.status = 'transcribed', lectures.asr_model = <model>,
-                              jobs.status = 'done'
+                              queue a chunk_and_embed job (Phase 3A), jobs.status = 'done'
        the next window starts where the last kept segment ended
 ```
 
@@ -237,11 +239,13 @@ laptop: copy the JSON into storage/transcripts/, then
   -> validate the file (fields, types, times, duration within max(5 s, 1 %) of the lecture)
   -> one transaction per file:
        refuse if a transcribe job for the lecture is running; delete a queued one
-       replace the segments for that lecture and model, mark the lecture transcribed
+       replace the segments for that lecture and model, mark the lecture transcribed,
+       queue a chunk_and_embed job (Phase 3A)
 ```
 
-Run the local worker with `WORKER_JOB_KINDS=extract_audio` while the notebook does the
-transcription, so both do not transcribe the same lecture.
+Run the local worker with `WORKER_JOB_KINDS=extract_audio,chunk_and_embed` while the notebook
+does the transcription, so both do not transcribe the same lecture and imported transcripts still
+get indexed.
 
 ### The transcript panel
 
@@ -296,4 +300,57 @@ python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
        results.json   ids, settings, machine, timings and scores (no transcript text)
        summary.md     one row per configuration, terms table, per-clip WER
        traces/        references and transcriptions per configuration and clip (git-ignored)
+```
+
+## Phase 3A: chunks, embeddings and search
+
+### chunk_and_embed
+
+```
+job chunk_and_embed, lecture 12  (queued when a transcription finishes or is imported, or by
+                                  python -m ai_service.index_lectures --course CS-OS-2026)
+  -> segments of lectures.asr_model, ordered by segment_index
+  -> chunk_segments(segments, 45s_overlap5s)                       ai_service/chunking.py
+       whole segments only; a chunk ends within 45 s of its start (unless one segment is longer);
+       the segments in its last 5 s start the next chunk too
+       text = the segments' text joined, romanized_text = romanize(text)
+  -> load EMBEDDING_MODEL once per worker (intfloat/multilingual-e5-base, models/huggingface)
+     and check it makes EMBEDDING_DIMENSIONS (768) numbers
+  -> encode "passage: " + chunk text, 16 chunks at a time, normalized
+     (a stopping worker puts the job back between batches)
+  -> one transaction:
+       DELETE FROM chunks WHERE lecture_id = 12 AND chunk_config = '45s_overlap5s'
+         (their chunk_embeddings go too: ON DELETE CASCADE)
+       INSERT INTO chunks (..., chunk_config, chunk_index, start, end, text, romanized_text)
+       INSERT INTO chunk_embeddings (chunk_id, embedding_model, embedding)
+       lectures.status = 'indexed'
+       courses.index_version = index_version + 1
+       jobs.status = 'done'
+```
+
+### Searching
+
+```
+browser: course page search box, question "semaphore kya hai", mode hybrid_rerank
+  -> POST /api/courses/4/search  {question, mode}
+       checkCourseAccess("4"): signed out 401, not a member 403 (nothing else happens)
+       body: not JSON, empty or > 500 characters, unknown mode -> 400
+  -> POST http://127.0.0.1:8010/search  Authorization: Bearer INTERNAL_API_TOKEN
+       {course_id: 4 (from the membership), question, mode, k: 10}
+  -> ai_api (models loaded at start: embedding model and reranker)
+       keyword:  keyword index of course 4 (rebuilt if courses.index_version changed)
+                 BM25 over keyword_tokens(romanized chunk text):
+                   romanize, fold spelling, lowercase, no punctuation
+                 question -> keyword_tokens(question); chunks scoring 0 are dropped
+       vector:   embed "query: " + question
+                 SELECT ... ORDER BY embedding <=> question vector  (cosine distance)
+                 WHERE course 4, chunk_config 45s_overlap5s, embedding_model = EMBEDDING_MODEL
+       hybrid:   top 50 keyword + top 50 vector, reciprocal rank fusion:
+                 score = sum over both lists of 1 / (60 + rank)
+       hybrid_rerank: top 30 hybrid chunks, the cross-encoder scores (question, chunk text),
+                 ordered by that score
+  -> hits: lecture id, number, title, start and end seconds, text, scores
+  -> the web route turns each hit into {lecture title, preview of 220 characters,
+     href /lectures/12?t=<whole second>}; ai_api down or failing -> 502
+browser: results list; the timestamp link opens the lecture page at that moment (Phase 1B)
 ```

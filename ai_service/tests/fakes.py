@@ -1,5 +1,7 @@
+import math
 import threading
 import wave
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,9 +9,14 @@ from types import SimpleNamespace
 import numpy as np
 import psycopg
 
+from ai_service.embeddings import EmbeddingModel, Vector
 from ai_service.job_context import JobContext
-from ai_service.settings import WorkerSettings
+from ai_service.reranking import Reranker
+from ai_service.search_text import keyword_tokens
+from ai_service.settings import EmbeddingSettings, WorkerSettings
 from ai_service.transcription import SAMPLE_RATE
+
+FAKE_EMBEDDING_DIMENSIONS = 768
 
 
 @dataclass(frozen=True)
@@ -61,6 +68,39 @@ class FakeWhisperModel:
             for start in starts
         )
         return segments, SimpleNamespace(language="en", duration=duration)
+
+
+class FakeEmbedder:
+    def __init__(self, dimensions: int = FAKE_EMBEDDING_DIMENSIONS) -> None:
+        self.dimensions = dimensions
+        self.encoded_texts: list[str] = []
+
+    def vector(self, text: str) -> Vector:
+        counts = [0.0] * self.dimensions
+        for word in keyword_tokens(text):
+            counts[zlib.crc32(word.encode()) % self.dimensions] += 1.0
+        length = math.sqrt(sum(count * count for count in counts)) or 1.0
+        return [count / length for count in counts]
+
+    def encode(self, texts: list[str]) -> list[Vector]:
+        self.encoded_texts.extend(texts)
+        return [self.vector(text) for text in texts]
+
+    def model(self, name: str = "fake-embedder") -> EmbeddingModel:
+        return EmbeddingModel(name, self.dimensions, self.encode, "query: ", "passage: ")
+
+
+class FakeReranker:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, question: str, texts: list[str]) -> list[float]:
+        self.calls.append((question, texts))
+        question_words = set(keyword_tokens(question))
+        return [float(len(question_words & set(keyword_tokens(text)))) for text in texts]
+
+    def reranker(self, name: str = "fake-reranker") -> Reranker:
+        return Reranker(name, self.score)
 
 
 def write_silent_wav(path: Path, duration_seconds: float) -> None:
@@ -132,6 +172,14 @@ def job_row(connection: psycopg.Connection, job_id: int) -> dict[str, object]:
     }
 
 
+def queued_job_kinds(connection: psycopg.Connection, lecture_id: int) -> list[str]:
+    rows = connection.execute(
+        "SELECT kind FROM jobs WHERE lecture_id = %s AND status = 'queued' ORDER BY id",
+        [lecture_id],
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
 def lecture_status(connection: psycopg.Connection, lecture_id: int) -> tuple[str, str | None]:
     return connection.execute(
         "SELECT status, asr_model FROM lectures WHERE id = %s", [lecture_id]
@@ -154,8 +202,9 @@ def fake_worker_settings(
     return WorkerSettings(
         database_url=database_url,
         storage_root=str(storage_root),
-        job_kinds=("extract_audio", "transcribe"),
+        job_kinds=("extract_audio", "transcribe", "chunk_and_embed"),
         asr_model=asr_model,
+        embedding=EmbeddingSettings(model="fake-embedder", dimensions=FAKE_EMBEDDING_DIMENSIONS),
     )
 
 
@@ -169,13 +218,16 @@ def make_context(
     glossary_folder: Path | None = None,
     database_url: str = "postgresql://unused",
     window_seconds: float = 60.0,
+    embedder: FakeEmbedder | None = None,
 ) -> JobContext:
     speech_model = model or FakeWhisperModel()
+    embedding_model = (embedder or FakeEmbedder()).model()
     return JobContext(
         connection=connection,
         settings=fake_worker_settings(storage_root, database_url),
         stop_requested=stop_event or threading.Event(),
         load_speech_model=lambda model_name: speech_model,
+        load_embedding_model=lambda model_name: embedding_model,
         run_program=run_program or (lambda arguments: None),
         glossary_folder=glossary_folder or storage_root / "no-glossary",
         transcription_window_seconds=window_seconds,

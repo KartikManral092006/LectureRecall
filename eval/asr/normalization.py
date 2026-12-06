@@ -1,9 +1,4 @@
-import unicodedata
-
-from ai_service.romanize import fold_spelling, romanize
-
-APOSTROPHES = ("'", "’")
-REMOVED_CATEGORY_GROUPS = ("P", "S")
+from ai_service.search_text import comparable_text, plain_text
 
 BEFORE_DESCRIPTION = (
     "Unicode NFC, lowercase, apostrophes removed, other punctuation and symbols replaced by spaces."
@@ -14,17 +9,9 @@ AFTER_DESCRIPTION = (
 )
 
 
-def is_punctuation_or_symbol(character: str) -> bool:
-    return unicodedata.category(character)[0] in REMOVED_CATEGORY_GROUPS
-
-
 def normalize_before_script(text: str) -> str:
-    lowered = unicodedata.normalize("NFC", text).lower()
-    for apostrophe in APOSTROPHES:
-        lowered = lowered.replace(apostrophe, "")
-    spaced = "".join(" " if is_punctuation_or_symbol(char) else char for char in lowered)
-    return " ".join(spaced.split())
+    return plain_text(text)
 
 
 def normalize_after_script(text: str) -> str:
-    return normalize_before_script(fold_spelling(romanize(text)))
+    return comparable_text(text)

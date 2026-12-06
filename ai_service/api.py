@@ -1,12 +1,42 @@
 import hmac
-from typing import Annotated
+from dataclasses import asdict
+from typing import Annotated, Any, Literal
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from ai_service.search import SearchHit, SearchQuery, SearchTools, search
+from ai_service.search_models import load_search_tools
 from ai_service.settings import ApiSettings, load_api_settings
 
+LARGEST_DATABASE_ID = 2_147_483_647
+MAX_QUESTION_LENGTH = 500
+MAX_RESULTS = 30
+DEFAULT_RESULTS = 10
+
 bearer_scheme = HTTPBearer(auto_error=False)
+
+Question = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION_LENGTH)
+]
+
+
+class SearchRequestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    course_id: int = Field(
+        gt=0,
+        le=LARGEST_DATABASE_ID,
+        description="Course to search. The web app has already checked that the user is a member.",
+    )
+    question: Question = Field(description="The student's question or search words, any script.")
+    mode: Literal["keyword", "vector", "hybrid", "hybrid_rerank"] = Field(
+        description="keyword: BM25 on romanized text. vector: embeddings. hybrid: both fused "
+        "with reciprocal rank fusion. hybrid_rerank: the top hybrid results reranked."
+    )
+    k: int = Field(default=DEFAULT_RESULTS, ge=1, le=MAX_RESULTS, description="Results to return.")
 
 
 def tokens_match(given_token: str, expected_token: str) -> bool:
@@ -26,7 +56,23 @@ def require_internal_token(
         )
 
 
-def create_app(settings: ApiSettings) -> FastAPI:
+def hit_document(hit: SearchHit) -> dict[str, Any]:
+    return {**asdict(hit.chunk), "scores": asdict(hit.scores)}
+
+
+def search_response(
+    query: SearchQuery, tools: SearchTools, hits: list[SearchHit]
+) -> dict[str, Any]:
+    return {
+        "mode": query.mode,
+        "chunk_config": tools.chunk_config.name,
+        "embedding_model": tools.embedding_model.name,
+        "reranker_model": tools.reranker.name,
+        "results": [hit_document(hit) for hit in hits],
+    }
+
+
+def create_app(settings: ApiSettings, search_tools: SearchTools) -> FastAPI:
     app = FastAPI(
         title="LectureRecall internal AI API",
         docs_url=None,
@@ -40,8 +86,16 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.post("/search")
+    def search_course(body: SearchRequestBody) -> dict[str, Any]:
+        query = SearchQuery(body.course_id, body.question, body.mode, body.k)
+        with psycopg.connect(settings.database_url, autocommit=True) as connection:
+            hits = search(connection, search_tools, query)
+        return search_response(query, search_tools, hits)
+
     return app
 
 
 def create_app_from_environment() -> FastAPI:
-    return create_app(load_api_settings())
+    settings = load_api_settings()
+    return create_app(settings, load_search_tools(settings))

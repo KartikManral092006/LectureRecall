@@ -579,3 +579,160 @@ and git-ignored; only the README is committed.
 transcripts from the worker and from `import_transcript` both have it. Phase 3A keyword search
 will use it. `python -m ai_service.romanize_segments` fills segments saved without it, in batches
 of 500; `--all` recomputes every segment after the rules change.
+
+## 038: Chunking rule
+
+**Phase 3A.** `chunk_segments` (`ai_service/chunking.py`) merges a lecture's transcript segments
+into chunks. The configuration is a target length and an overlap, named like `45s_overlap5s`; the
+name is stored in `chunks.chunk_config` so other sizes can sit beside it and be compared in 3B.
+`DEFAULT_CHUNK_CONFIG` (45 s, 5 s) is the one the worker builds and search reads.
+
+- A chunk takes whole segments, starting from one segment, while the chunk still ends within the
+  target length of its start. A chunk is never longer than the target unless one segment alone is.
+  A segment is never split, so every chunk's text and times come from whole segments.
+- Overlap: the next chunk starts with the segments of the previous chunk that begin in its last
+  `overlap_seconds`. If those segments would make a chunk with nothing new (for example before a
+  long pause), the next chunk starts after the previous one instead, so no chunk only repeats
+  another.
+- Segments with blank text or no duration are left out: a chunk must have `end > start` (schema
+  CHECK) and Whisper's zero-length segments are usually noise.
+- `romanized_text` is `romanize(text)` of the joined text, the same result as joining romanized
+  segments.
+- Why "never longer than the target" rather than "at least the target": a chunk that crosses a
+  long pause would start minutes before its last sentence, and the citation would point there.
+- Alternatives: fixed windows of seconds (split segments, so citations land mid-sentence); a
+  fixed number of segments (segment lengths vary from 1 to 30 s).
+- Trade-off: chunks vary between roughly the target minus one segment and the target.
+
+## 039: The chunk_and_embed job
+
+**Phase 3A.** `chunk_and_embed` is queued in the same transaction that finishes a transcription:
+by the `transcribe` job's last window and by `import_transcript`.
+`python -m ai_service.index_lectures --course <CODE>` queues it for every transcribed lecture,
+for lectures transcribed before this phase.
+
+- The job reads the segments of the lecture's `asr_model`, builds chunks, and embeds them
+  (`passage: ` prefix, 040) in batches of 16. It checks the stop flag between batches, so a
+  stopping worker puts the job back (023) instead of finishing a long embedding.
+- In one transaction it deletes the lecture's chunks of that configuration (their embeddings go
+  with them, ON DELETE CASCADE), inserts the new chunks and embeddings, marks the lecture
+  `indexed`, adds 1 to the course's `index_version` and marks the job done. Search never sees a
+  half-indexed lecture, and anything keyed on `index_version` (the BM25 cache, 042; Phase 4's
+  answer cache) knows the chunks changed.
+- The embedding model is loaded once per worker process (like the speech model) and must make
+  vectors of `EMBEDDING_DIMENSIONS` numbers; otherwise the job fails with a message naming the
+  setting, before anything is written.
+- The worker needs `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` only when its job kinds include
+  `chunk_and_embed`.
+- Trade-off: rebuilding a lecture's chunks also deletes embeddings of other models for those
+  chunks. Phase 5's fine-tuned model must be re-embedded after a rebuild.
+
+## 040: Embedding model: intfloat/multilingual-e5-base
+
+**Phase 3A, the owner's choice** among three proposed options (multilingual-e5-small,
+multilingual-e5-base, bge-m3).
+
+- Facts from Hugging Face: MIT licence, 278M parameters, 1.1 GB download, 768-dimensional vectors
+  (so `EMBEDDING_DIMENSIONS=768` and the column from 012 fit without a migration), 512-token input,
+  Hindi listed among its languages. None of the three says it was trained on romanized Hindi.
+- e5 models expect `query: ` before questions and `passage: ` before documents. Its
+  sentence-transformers configuration defines empty prompts, so our code adds them
+  (`text_prefixes` gives them to every model whose name has an `e5` part, which also covers a
+  fine-tuned e5 in Phase 5).
+- Vectors are normalized, and search uses pgvector's cosine distance (`<=>`); the score shown is
+  1 minus that distance.
+- Chunks are embedded in their original script, and questions as typed. Romanizing would turn
+  Devanagari Hindi, which the model was trained on, into romanized Hindi, which it was not; the
+  Roman-versus-Devanagari gap is covered by keyword search on romanized text (042). Phase 3B
+  measures each mode by language.
+- No approximate index (HNSW or IVFFlat): a pilot course has a few thousand chunks, and an exact
+  scan of them is fast and never misses a neighbour. Add an index if a course grows past that.
+- Models run on the CPU (`device="cpu"`) everywhere, so the host, the containers and the
+  evaluation give the same vectors.
+- Trade-off: slower on a CPU than e5-small, and smaller than bge-m3.
+
+## 041: Reranker: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+
+**Phase 3A, the owner's choice** of two proposed options (this one and bge-reranker-v2-m3).
+
+- Facts from Hugging Face: Apache-2.0, 118M parameters, 471 MB, 512-token input, trained on mMARCO
+  (MS MARCO machine-translated into 14 languages; Hindi is listed).
+- `hybrid_rerank` scores the top 30 hybrid results with it (the number the phase asks for) and
+  orders them by its score, ties keeping the hybrid order. It reads the question as typed and the
+  chunk text in its original script.
+- Trade-off: fast enough to score 30 chunks per search on a CPU, weaker than larger rerankers.
+
+## 042: Keyword search: BM25 over romanized text, per course, in ai_api memory
+
+**Phase 3A.** `KeywordIndex` (`ai_service/keyword_index.py`) is rank-bm25's `BM25Okapi` with its
+default parameters, built from each chunk's `romanized_text`.
+
+- Chunks and questions are cut into words by `keyword_tokens`: romanize, fold spelling (033),
+  lowercase, punctuation removed (`ai_service/search_text.py`). This is the same normalization as
+  "WER after script normalization", now shared by the evaluation and search, so "ek saath" typed
+  by a student matches "एक साथ" from the transcript.
+- No stopword list. BM25's inverse document frequency already gives words like "hai" and "the"
+  little weight. Chunks with a score of 0 (no question word) are not returned.
+- One index per course and chunk configuration, built when first searched and kept in memory.
+  Each search reads the course's `index_version`; when it differs from the cached one, the index
+  is rebuilt from the database. On the owner's Mac, building it for 3,000 synthetic chunks of 130
+  words took 0.43 s and one search 4 ms.
+- Alternatives: PostgreSQL full-text search (its dictionaries know English, not romanized Hindi,
+  and its ranking is not BM25); a separate search server (one more service for a few thousand
+  chunks).
+- Trade-off: each ai_api process holds its own copy and the first search after a change waits for
+  the rebuild. Two simultaneous searches may both rebuild; the result is the same.
+
+## 043: Hybrid search: reciprocal rank fusion
+
+**Phase 3A.** `hybrid` takes the top 50 chunks from keyword search and the top 50 from vector
+search and fuses them with reciprocal rank fusion: each chunk scores the sum of `1 / (60 + rank)`
+over the lists it appears in (rank counted from 1). Ties go to the smaller chunk id, so results
+are repeatable.
+
+- Why ranks and not scores: BM25 scores are unbounded and change with the course, cosine
+  similarities lie between -1 and 1. Adding them needs normalization and a tuned weight; ranks
+  need neither.
+- k = 60 is the value from the paper that introduced RRF (Cormack, Clarke and Büttcher, SIGIR
+  2009). A larger k flattens the difference between first and tenth place.
+- 50 candidates per list leaves room for chunks that only one method finds.
+- Trade-off: how far apart two scores are is thrown away; a chunk that one method is sure about
+  and the other missed counts the same as one ranked equally by both.
+
+## 044: Search API and the web route
+
+**Phase 3A.**
+
+- `POST /search` on ai_api takes `course_id`, `question` (trimmed, 1 to 500 characters), `mode`
+  (`keyword`, `vector`, `hybrid`, `hybrid_rerank`) and `k` (1 to 30, default 10); unknown fields
+  are refused (422). It returns the mode, the chunk configuration, both model names and the hits:
+  chunk id, lecture id, number and title, start and end seconds, text, and the scores each mode
+  computed (`keyword`, `vector`, `fused`, `rerank`; null when not computed).
+- ai_api loads both models when it starts, so the first search is not slow and a wrong model name
+  stops it at once. One database connection per request: simple, and fast enough on the same
+  machine.
+- `POST /api/courses/[courseId]/search` checks membership first, then validates the body (400 for
+  bad JSON, an empty or long question, or an unknown mode), and sends the course id from the
+  membership, never one from the browser. If ai_api fails or is misconfigured, the route logs the
+  cause and answers 502 with a plain message. Responses are `private, no-store`.
+- Each hit links to `/lectures/<id>?t=<whole second>`: the player accepts at most three decimals
+  (021), and rounding down starts playback at or just before the chunk.
+- The search box lets the user pick the mode, so the owner can compare modes at the checkpoint.
+  The default mode, `hybrid_rerank`, is not a measured choice; Phase 3B measures the modes.
+
+## 045: PyTorch in the Docker image is the CPU-only build
+
+**Phase 3A.** sentence-transformers needs PyTorch. On Linux, the `torch==2.15.0` wheel from PyPI
+depends on the CUDA toolkit and cuDNN; the containers have no GPU. The Dockerfile first installs
+the `torch==` line of `requirements.txt` from `https://download.pytorch.org/whl/cpu` (171 MB for
+aarch64, 210 MB for x86_64), then the rest of `requirements.txt`, which finds torch already
+installed. The version is written only once, in `requirements.txt`.
+
+- On the host (macOS), `uv pip install -r requirements-dev.txt` takes torch from PyPI, whose Mac
+  wheel has no CUDA.
+- Alternatives: `--extra-index-url` in `requirements.txt` (uv then prefers that index for every
+  package it holds, including pinned ones like numpy); a separate requirements file for the image
+  (two lists to keep in step).
+- Trade-off: the image is much larger. After this change `docker image ls` reports 640 MB of
+  compressed content (320 MB before) and 2.78 GB of disk usage, mostly PyTorch, transformers,
+  scipy and scikit-learn.

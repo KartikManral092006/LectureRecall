@@ -51,5 +51,9 @@ def mark_lecture_transcribed(
     )
 
 
+def mark_lecture_indexed(connection: psycopg.Connection, lecture_id: int) -> None:
+    connection.execute("UPDATE lectures SET status = 'indexed' WHERE id = %s", [lecture_id])
+
+
 def mark_lecture_failed(connection: psycopg.Connection, lecture_id: int) -> None:
     connection.execute("UPDATE lectures SET status = 'failed' WHERE id = %s", [lecture_id])

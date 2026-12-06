@@ -6,6 +6,8 @@ from functools import lru_cache
 import psycopg
 from faster_whisper import WhisperModel
 
+from ai_service.chunk_and_embed_job import run_chunk_and_embed
+from ai_service.embeddings import EmbeddingModel
 from ai_service.extract_audio_job import run_extract_audio
 from ai_service.heartbeat import keep_job_alive
 from ai_service.job_context import JobContext
@@ -17,13 +19,18 @@ from ai_service.job_queue import (
     requeue_after_stop,
 )
 from ai_service.programs import run_program
+from ai_service.search_models import load_embedding_model
 from ai_service.settings import load_worker_settings
 from ai_service.transcribe_job import run_transcribe
 from ai_service.transcription import StopRequestedError, load_whisper_model
 
 IDLE_WAIT_SECONDS = 5.0
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
-JOB_HANDLERS = {"extract_audio": run_extract_audio, "transcribe": run_transcribe}
+JOB_HANDLERS = {
+    "extract_audio": run_extract_audio,
+    "transcribe": run_transcribe,
+    "chunk_and_embed": run_chunk_and_embed,
+}
 
 logger = logging.getLogger("ai_service.worker")
 
@@ -41,6 +48,12 @@ def stop_on_termination_signals(stop_requested: threading.Event) -> None:
 def load_cached_speech_model(model_name: str) -> WhisperModel:
     logger.info("loading speech model %s", model_name)
     return load_whisper_model(model_name)
+
+
+@lru_cache(maxsize=1)
+def load_cached_embedding_model(model_name: str) -> EmbeddingModel:
+    logger.info("loading embedding model %s", model_name)
+    return load_embedding_model(model_name)
 
 
 def describe_error(error: Exception) -> str:
@@ -99,15 +112,17 @@ def main() -> None:
         server_version = connection.execute("SHOW server_version").fetchone()[0]
         logger.info("connected to postgres %s", server_version)
         logger.info(
-            "worker started: job kinds %s, speech model %s",
+            "worker started: job kinds %s, speech model %s, embedding model %s",
             ", ".join(settings.job_kinds),
             settings.asr_model or "not needed",
+            settings.embedding.model if settings.embedding else "not needed",
         )
         context = JobContext(
             connection=connection,
             settings=settings,
             stop_requested=stop_requested,
             load_speech_model=load_cached_speech_model,
+            load_embedding_model=load_cached_embedding_model,
             run_program=run_program,
         )
         run_until_stopped(context)

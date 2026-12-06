@@ -1,0 +1,83 @@
+.form {
+  display: grid;
+  gap: var(--space-small);
+  margin: var(--space-medium) 0 0;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.input,
+.select {
+  min-height: 2.75rem;
+  padding: 0 var(--space-small);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.input {
+  width: 100%;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-small);
+}
+
+.modeLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  color: var(--color-text-muted);
+}
+
+.status {
+  min-height: 1.5em;
+  color: var(--color-text-muted);
+}
+
+.results {
+  display: grid;
+  gap: var(--space-small);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.resultHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-small);
+  margin: 0;
+}
+
+.time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lecture {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  margin: var(--space-small) 0 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}

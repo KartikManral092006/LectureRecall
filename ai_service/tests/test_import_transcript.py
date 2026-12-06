@@ -18,6 +18,7 @@ from ai_service.tests.fakes import (
     create_job,
     create_lecture,
     lecture_status,
+    queued_job_kinds,
     saved_segments,
 )
 from ai_service.transcription import TranscriptSegment, transcript_file_contents
@@ -111,6 +112,14 @@ def test_import_transcript_saves_segments_and_marks_the_lecture_transcribed(
     assert lecture_status(connection, lecture_id) == ("transcribed", "large-v3")
 
 
+def test_import_transcript_queues_indexing_of_the_lecture(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    import_transcript(connection, parse_transcript_file(copy.deepcopy(VALID_FILE)))
+
+    assert queued_job_kinds(connection, lecture_id) == ["chunk_and_embed"]
+
+
 def test_import_transcript_replaces_an_earlier_import_of_the_same_model(
     connection: psycopg.Connection, lecture_id: int
 ) -> None:
@@ -130,7 +139,7 @@ def test_import_transcript_removes_a_queued_transcribe_job(
     result = import_transcript(connection, parse_transcript_file(copy.deepcopy(VALID_FILE)))
 
     assert result.removed_queued_jobs == 1
-    assert connection.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
+    assert queued_job_kinds(connection, lecture_id) == ["chunk_and_embed"]
 
 
 def test_import_transcript_refuses_while_the_lecture_is_being_transcribed(
@@ -176,7 +185,7 @@ def test_import_files_reports_each_file_and_counts_failures(
 
     output = capsys.readouterr()
     assert failures == 2
-    assert "good.json: imported 2 segments for CS-OS lecture 1 (large-v3)." in output.out
+    assert "good.json: imported 2 segments for CS-OS lecture 1 (large-v3); indexing" in output.out
     assert "broken.json: not imported" in output.err
     assert "missing.json: not imported" in output.err
 

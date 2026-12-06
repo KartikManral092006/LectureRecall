@@ -8,6 +8,7 @@ from typing import Any
 
 import psycopg
 
+from ai_service.job_queue import enqueue_job
 from ai_service.lectures import LectureNotFoundError, mark_lecture_transcribed
 from ai_service.settings import read_required_setting
 from ai_service.transcript_store import delete_segments, insert_segments
@@ -161,6 +162,7 @@ def import_transcript(connection: psycopg.Connection, transcript: TranscriptFile
         delete_segments(connection, lecture_id, transcript.asr_model)
         insert_segments(connection, lecture_id, transcript.asr_model, transcript.segments, 0)
         mark_lecture_transcribed(connection, lecture_id, transcript.asr_model)
+        enqueue_job(connection, "chunk_and_embed", lecture_id)
     return ImportResult(lecture_id, len(transcript.segments), removed_jobs)
 
 
@@ -169,7 +171,7 @@ def import_file(connection: psycopg.Connection, path: Path) -> str:
     result = import_transcript(connection, transcript)
     return (
         f"{path}: imported {result.segment_count} segments for {transcript.course_code} "
-        f"lecture {transcript.lecture_number} ({transcript.asr_model})."
+        f"lecture {transcript.lecture_number} ({transcript.asr_model}); indexing is queued."
     )
 
 

@@ -2,6 +2,7 @@ import path from "node:path";
 
 const PLACEHOLDER_PREFIX = "change-me";
 const MINIMUM_SECRET_LENGTH = 32;
+const MINIMUM_TOKEN_LENGTH = 32;
 
 export function readRequiredSetting(environment, name) {
   const value = (environment[name] ?? "").trim();
@@ -17,6 +18,17 @@ export function readDatabaseUrl(environment = process.env) {
 
 export function readStorageRoot(environment = process.env) {
   return path.resolve(readRequiredSetting(environment, "STORAGE_ROOT"));
+}
+
+export function readAiApiSettings(environment = process.env) {
+  const token = readRequiredSetting(environment, "INTERNAL_API_TOKEN");
+  if (token.length < MINIMUM_TOKEN_LENGTH) {
+    throw new Error(
+      `INTERNAL_API_TOKEN must be at least ${MINIMUM_TOKEN_LENGTH} characters ` +
+        "and the same as in the root .env.",
+    );
+  }
+  return { url: readRequiredSetting(environment, "AI_API_URL"), token };
 }
 
 export function readAuthSettings(environment = process.env) {

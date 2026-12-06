@@ -12,7 +12,9 @@ RUN useradd --create-home --uid 1000 app
 WORKDIR /app
 
 COPY requirements.txt /app/ai_service/requirements.txt
-RUN pip install --no-cache-dir -r /app/ai_service/requirements.txt
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+        "$(grep '^torch==' /app/ai_service/requirements.txt)" \
+    && pip install --no-cache-dir -r /app/ai_service/requirements.txt
 
 COPY . /app/ai_service
 

@@ -7,7 +7,7 @@ import psycopg
 from faster_whisper import WhisperModel
 
 from ai_service.job_context import JobContext
-from ai_service.job_queue import Job, mark_job_done, save_job_progress
+from ai_service.job_queue import Job, enqueue_job, mark_job_done, save_job_progress
 from ai_service.lectures import LectureForJob, load_lecture, mark_lecture_transcribed
 from ai_service.storage import resolve_storage_path
 from ai_service.transcript_store import delete_segments, insert_segments
@@ -69,6 +69,7 @@ def save_window(
         )
         if window.is_last:
             mark_lecture_transcribed(connection, lecture_id, asr_model)
+            enqueue_job(connection, "chunk_and_embed", lecture_id)
             mark_job_done(connection, job)
         else:
             progress = {

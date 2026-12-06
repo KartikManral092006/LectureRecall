@@ -97,9 +97,14 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
   tests with `node --test`. Next.js 16 differs from older versions: read the guide in
   `web/node_modules/next/dist/docs/` before using a Next.js API (see web/AGENTS.md).
 - ai_service/: Python 3.12 in Docker (3.11+ on the host), FastAPI and uvicorn for ai_api,
-  psycopg 3 for the database, faster-whisper for transcription. Later phases add jiwer (2B),
-  sentence-transformers and rank-bm25 (3A).
-- One Docker image (`ai_service/Dockerfile`, with ffmpeg) runs both ai_api and ai_worker.
+  psycopg 3 for the database, faster-whisper for transcription, jiwer for the ASR evaluation
+  (2B), sentence-transformers (on PyTorch) and rank-bm25 for search (3A).
+- One Docker image (`ai_service/Dockerfile`, with ffmpeg and CPU-only PyTorch, DECISIONS 045)
+  runs both ai_api and ai_worker.
+- Search models (DECISIONS 040, 041): embeddings `intfloat/multilingual-e5-base` (768 numbers,
+  `query: ` / `passage: ` prefixes added by our code), reranker
+  `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. Both run on the CPU and are cached in
+  `models/huggingface`; on the host set `HF_HOME=models/huggingface` to share that cache.
   The host also needs ffmpeg: `npm run import-lecture` reads durations with ffprobe.
 - PostgreSQL 17 with pgvector, image `pgvector/pgvector:pg17`.
 - Migrations: numbered SQL files in database/migrations/, applied in order by
@@ -140,6 +145,12 @@ lecturerecall/
 │   ├── transcription.py        audio windows and faster-whisper; also used by the notebook
 │   ├── import_transcript.py    loads transcript JSON from the notebook
 │   ├── romanize.py             Devanagari to Roman script, spelling folding (DECISIONS 032, 033)
+│   ├── search_text.py          words for keyword search and WER: romanize, fold, no punctuation
+│   ├── chunking.py             segments to chunks, 45s_overlap5s by default (DECISIONS 038)
+│   ├── chunk_and_embed_job.py  builds and embeds a lecture's chunks (DECISIONS 039)
+│   ├── keyword_index.py        BM25 per course, cached by index_version (DECISIONS 042)
+│   ├── search.py               keyword, vector, hybrid (RRF) and hybrid_rerank (DECISIONS 043)
+│   ├── search_models.py        loads the embedding model and the reranker
 │   ├── training/               embedding fine-tuning (Phase 5)
 │   └── tests/
 ├── database/migrations/        001_enable_pgvector.sql, 002_..., applied by npm run migrate
@@ -220,8 +231,8 @@ constraints with the values listed. Migrations 002 to 007 create every table bel
 | `note_items`          | id, lecture_id, position, heading, point, chunk_id (set null on delete), start_seconds, status (`draft`, `approved`), edited_by, created_at, updated_at |
 | `quiz_questions`      | id, lecture_id, position, question, options (text[], 2 to 6 items), correct_option (index into options), explanation, chunk_id (set null on delete), start_seconds, status (`draft`, `approved`), edited_by, created_at, updated_at |
 
-The embedding dimension comes from the `EMBEDDING_DIMENSIONS` setting (768 until Phase 3A
-chooses a model, DECISIONS 012). Answers are cached by (course_id, question_normalized, index_version),
+The embedding dimension comes from the `EMBEDDING_DIMENSIONS` setting (768, the size of
+multilingual-e5-base, DECISIONS 012 and 040). Answers are cached by (course_id, question_normalized, index_version),
 so a cached answer stops being used as soon as the course's index changes.
 
 ## Sign-in and course access
@@ -236,7 +247,9 @@ so a cached answer stops being used as soon as the course's index changes.
 - Access rules are plain functions in `web/lib/access.js` (`canViewCourse`, `canReviewQuizzes`,
   `checkCourseAccess`). Pages call `requireCourseMemberForPage`; route handlers call
   `checkCourseAccessForRoute` and return `accessDeniedResponse(access)` when it is not allowed
-  (`web/lib/course-access.js`). Every page and route under a course must do this first.
+  (`web/lib/course-access.js`), or pass `courseAccessDependencies()` to a tested lib function
+  that calls `checkCourseAccess` first (the search route, `web/lib/search.js`). Every page and
+  route under a course must do this first.
 - Lecture pages (`/lectures/[lectureId]`) call `requireLectureMemberForPage`; lecture routes
   (`/api/lectures/[lectureId]/...`) call `checkLectureAccess` with `lectureAccessDependencies()`.
   The lecture is looked up only through the user's membership, so a missing lecture and a
@@ -349,6 +362,8 @@ cd web && npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Proc
 cd web && npm run dev
 docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
 python -m ai_service.romanize_segments
+python -m ai_service.index_lectures --course CS-OS-2026
+curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "content-type: application/json" -d '{"course_id": 4, "question": "semaphore kya hai", "mode": "hybrid_rerank"}' localhost:8010/search
 HF_HUB_DISABLE_XET=1 python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest

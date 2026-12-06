@@ -13,6 +13,7 @@ from ai_service.tests.fakes import (
     job_row,
     lecture_status,
     make_context,
+    queued_job_kinds,
     saved_segments,
     write_silent_wav,
 )
@@ -49,6 +50,16 @@ def test_transcribe_saves_ordered_segments_with_the_model_name(
     assert all(end >= start for _, start, end, _ in segments)
     assert job_row(connection, job_id)["status"] == "done"
     assert lecture_status(connection, lecture_id) == ("transcribed", "fake-small")
+
+
+def test_transcribe_queues_indexing_when_the_last_window_is_saved(
+    connection: psycopg.Connection, tmp_path: Path, lecture_id: int
+) -> None:
+    create_job(connection, lecture_id)
+
+    run_one_transcribe_job(make_context(connection, tmp_path), connection)
+
+    assert queued_job_kinds(connection, lecture_id) == ["chunk_and_embed"]
 
 
 def test_transcribe_after_a_stop_continues_without_starting_over_or_duplicating(
