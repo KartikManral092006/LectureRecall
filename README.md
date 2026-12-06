@@ -4,7 +4,7 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 4. Imported lectures are transcribed with faster-whisper by a background
+**Status:** Phase 6. Imported lectures are transcribed with faster-whisper by a background
 worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
 the video: the line being spoken is highlighted, and clicking a line jumps there. Transcripts are
 split into chunks of about 45 seconds and indexed for keyword (BM25 on romanized text, so
@@ -16,8 +16,10 @@ sentence. Each citation is a chip like "Lecture 12, 14:32" that plays the lectur
 Answers without valid citations, over the daily limits or while the LLM is unavailable fall back
 to search results. Two evaluations are built: transcription models on hand-transcribed clips
 (Phase 2B) and search modes and chunk sizes on real student questions (Phase 3B), plus a script
-that tunes the refusal threshold on the dev questions. Their results will appear here once they
-have run on real data.
+that tunes the refusal threshold on the dev questions, a comparison of the base and a fine-tuned
+embedding model (Phase 5), and an answer evaluation with an LLM judge checked against the owner's
+own labels, ending in one final test run (Phase 6). Their results will appear here once they have
+run on real data.
 
 ## Quick start
 
@@ -170,6 +172,42 @@ python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/
 The comparison uses only the dev questions, in vector and hybrid_rerank modes, and writes
 `eval/results/embeddings/<UTC time>/summary.md`. Re-indexing a lecture deletes its fine-tuned
 embeddings; run `embed_chunks` again afterwards.
+
+## Answer evaluation and the final test result
+
+These commands send lecture excerpts to the LLM provider, so [docs/permissions.md](docs/permissions.md)
+must allow it. Set `LLM_API_KEY`, `LLM_MODEL` and `JUDGE_MODEL` (`openai/gpt-oss-20b` in
+`.env.example`) in `.env`, then, from the repository root with `.env` loaded as in "Retrieval
+evaluation":
+
+```bash
+python -m eval.answers.run
+```
+
+It answers the dev questions exactly as the app would (without saving them as student answers)
+and writes search, refusal, cost and latency results to `eval/results/answers/<UTC time>/`. The
+first time, it also writes `eval/data/labels/dev-answers.csv`: up to 50 answered dev questions for
+you to label by hand, as described in [eval/data/labels/README.md](eval/data/labels/README.md).
+Label every row before you look at any judge score, then check the judge against your labels:
+
+```bash
+python -m eval.answers.validate_judge
+```
+
+It writes agreement and Cohen's kappa per criterion, and every disagreement, to
+`eval/results/judge/<UTC time>/summary.md`. When the configuration chosen on the dev set is in the
+code, run the test set once:
+
+```bash
+python -m eval.final --judge-validation eval/results/judge/<UTC time>
+```
+
+It writes `eval/results/final/<UTC time>/summary.md`, marked as the final test result: search
+metrics, refusal rates, answer quality from the validated judge, average cost per question and
+average latency. All three commands pause 20 seconds between LLM calls and make at most 100 calls
+per model per run (`--seconds-between-calls`, `--max-llm-calls`). Every reply is kept in
+`eval/cache/` (never committed), so when a run stops at a daily limit, the same command continues
+where it stopped.
 
 ## Checks
 

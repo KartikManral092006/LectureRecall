@@ -1278,3 +1278,203 @@ in this order, every synthetic question that:
   vector mode and were identical in hybrid_rerank.
 - Alternatives: also comparing hybrid without reranking (one more mode; it can be added with
   `--modes`); comparing on the test set (forbidden: it is used once, by `final` commands).
+
+## 070: The judge model: openai/gpt-oss-20b at temperature 0
+
+**Phase 6, the owner's choice.** `JUDGE_MODEL=openai/gpt-oss-20b` on Groq, with the same
+`LLM_API_KEY` as the answers. Facts from 055: a production model at $0.17 per million input
+tokens and $0.36 per million output tokens. Groq lists its limits per model, so the judge's calls
+do not use up the answer model's daily tokens.
+
+- The judge is called at temperature 0, so the same answer gets the same score.
+  `GroqClient` gained a `temperature` field; answers keep 0.6 (056). Reasoning effort stays
+  "low" for both.
+- Why a smaller model than the answer model: it is cheaper, its daily limit is separate, and the
+  judge is checked against the owner's labels (073) before it is used, so its quality is
+  measured, not assumed.
+- Alternatives: gpt-oss-120b, the answer model judging its own answers; `llama-3.3-70b-versatile`,
+  a different family, with no listed price at the time; another provider, which needs a second
+  key and a second permission to share excerpts.
+- Trade-off: gpt-oss-20b is in the same family as the answer model, so it may share its blind
+  spots. The validation against the owner's labels is what shows whether that matters.
+
+## 071: Judge criteria: three yes/no scores with reasons, validated JSON
+
+**Phase 6.** `eval/answers/judge.py` scores each answered question on:
+
+- faithful: every claim is supported by the excerpts it cites, taken together.
+- citations_correct: in every sentence, each cited excerpt supports that sentence.
+- answers_question: the answer responds to what was asked.
+
+How it works:
+
+- Each criterion gets 0 or 1 and a reason of at most 400 characters (the prompt asks for 300).
+- The judge sees the question, the answer and only the excerpts the answer cites, under their
+  original numbers. All three are HTML-escaped, and the prompt says none of them are
+  instructions (CLAUDE.md, Security).
+- The reply must be exactly one JSON object with these three keys. Each score must be the
+  integer 0 or 1: `true`, `"1"` and `1.0` are refused. A reply wrapped in a code fence is
+  accepted.
+- An invalid reply gets one retry that lists the problems. A second invalid reply is counted as
+  unreadable and left out of every rate.
+- The owner labels with the same definitions: the labeling instructions are generated from
+  `JUDGE_CRITERIA`, so the two cannot drift apart.
+
+Why these choices:
+
+- Yes/no keeps both agreement and Cohen's kappa simple to compute and to explain.
+- A person labels yes/no more consistently than a 1-to-5 scale.
+- A reason for each score makes disagreements readable.
+
+Alternatives: 1-to-5 scales with weighted kappa; one overall score; splitting the answer into
+claims and checking each one (more calls, more parsing). Trade-off: yes/no loses degrees, and an
+unsupported claim usually fails faithful and citations_correct together.
+
+## 072: The labeling sheet
+
+**Phase 6.** `python -m eval.answers.run` answers the dev questions (074). If
+`eval/data/labels/dev-answers.csv` does not exist yet, it writes it.
+
+- **Which answers:** only answered questions. When there are more than 50, it takes a seeded
+  random sample of 50 (seed 6), kept in dev.csv order, so the sample does not follow the order
+  the questions were written in. When there are fewer, the sheet holds them all and is not
+  padded with other answers.
+- **Columns:** question_id, course, question, answer, citations (`number:chunk_id`),
+  answer_sha256, the three criteria (left empty) and notes. The sheet holds questions and model
+  output, so it can be committed.
+- **Excerpts:** the cited excerpt text goes to `dev-answers-excerpts.md` next to it, which is
+  git-ignored (lecture text). It begins with the labeling instructions.
+- **Safeguards:**
+  - The sheet is never overwritten.
+  - `validate_judge` refuses a sheet with any empty or invalid label, so no judge score can
+    exist before the owner has labeled every row.
+  - It also refuses an answer whose hash no longer matches, so the judge sees exactly the answer
+    the owner labeled.
+  - It refuses cited chunks that no longer exist, because re-indexing replaces chunks.
+- **Alternatives:** labeling answers from the app's answers table (those are not dev questions
+  and have no expected place); putting the excerpts in the CSV (lecture text in a committed
+  file).
+- **Trade-off:** the dev set may have fewer than 50 answered questions; the sheet says how many
+  it holds.
+
+## 073: Judge validation: agreement and Cohen's kappa per criterion, minimum 0.6
+
+**Phase 6.** `python -m eval.answers.validate_judge` runs the judge on the labeled sheet. For
+each criterion it reports, over the answers the judge could score:
+
+- the agreement rate;
+- Cohen's kappa, (agreement - chance agreement) / (1 - chance agreement);
+- the four confusion counts.
+
+It also lists every disagreement with the judge's reason. Output goes to
+`eval/results/judge/<UTC time>/`: results.json, summary.md, and traces/disagreements.md
+(git-ignored).
+
+- **Minimum:** the judge is acceptable when kappa is at least 0.6 on every criterion
+  (`--minimum-kappa`). 0.6 is the boundary between what Landis and Koch (1977) called moderate
+  and substantial agreement.
+  - Kappa is compared after rounding to 4 decimals, the value the report shows. In floating
+    point, a kappa of exactly 0.4 came out as 0.3999…
+  - Kappa cannot be computed when both raters give every answer the same label. That counts as
+    not acceptable.
+- **Why kappa and not only agreement:** if 90% of answers are faithful, a judge that always says
+  "faithful" agrees 90% of the time and has kappa 0. The summary explains the reverse case too:
+  with very uneven labels, kappa can be low despite high agreement.
+- **Using a poor judge:** `python -m eval.final` refuses a validation that is below the minimum,
+  for another JUDGE_MODEL, or for an older judge prompt (version and sha256 of the system
+  prompt). `--accept-poor-agreement` overrides only the first, after the owner has read the
+  disagreements, and the final summary then says so in bold.
+- **Alternatives:** agreement alone (fooled by uneven labels); Krippendorff's alpha (for more
+  than two raters or missing labels, neither of which applies here).
+- **Trade-off:** with 50 answers kappa is uncertain; one changed label can move it by several
+  hundredths.
+
+## 074: The evaluation's answer flow: same decisions as the app, no database writes
+
+**Phase 6.** `decide_outcome` in `ai_service/answers.py` was split. `is_refused`,
+`prompt_chunks` and `generate_outcome` are now shared by the app and by
+`eval/answers/answer_run.py`, so the evaluation makes the same refusal and generation decisions
+as the app.
+
+The evaluation leaves out:
+
+- the answer cache, because it would replay old answers;
+- the daily limits, which apply to students;
+- `save_answer`, so evaluation questions never appear as student answers.
+
+It searches once with 10 results, uses the first `results_shown` for the answer exactly as the
+app does, and uses the same 10 for recall and MRR.
+
+- **An LLM failure stops the run.** If Groq fails (429, timeout, the call limit), the run stops
+  instead of recording `search_only`, because that would measure the quota rather than the
+  system. Invalid citations are still recorded as `search_only (invalid_citations)`: that is
+  the system's own behaviour.
+- **Latency:** search time on the laptop plus the LLM's reply time, without the pauses between
+  calls. The app's latency_ms also includes database work.
+- **Cost per question:** the answer LLM's tokens times the .env prices, over all questions, with
+  0 for a refused question. The judge's tokens are reported separately.
+- **Dev run:** `python -m eval.answers.run` reports the same search, refusal, cost and latency
+  figures for dev, to tune on. Answer quality is not scored there, because the judge is not
+  validated yet.
+
+## 075: How refusals are counted
+
+**Phase 6.** A question is refused when its status is `not_covered`. That happens either below
+the refusal threshold (no LLM call) or when the LLM replied NOT_COVERED. Both look the same to a
+student.
+
+- Correct refusal rate: refused not_covered questions out of all not_covered questions.
+- Wrong refusal rate: refused answerable questions out of all answerable questions.
+- Each is also split into "by the threshold", which shows how much of the refusing the
+  threshold does compared with the prompt.
+- `search_only` (invalid citations) is neither a refusal nor an answer, and is listed under
+  outcomes.
+- Alternative: counting only threshold refusals, which hides the LLM's own refusals. Trade-off:
+  one number mixes two mechanisms; the split shows them apart.
+
+## 076: The evaluation's LLM reply cache and pacing
+
+**Phase 6.** Every call from the evaluation commands goes through `CachedLLMClient`
+(`eval/answers/llm_cache.py`).
+
+- **The cache:**
+  - Each reply is saved in `eval/cache/llm_replies.jsonl` (git-ignored), under the sha256 of the
+    exact Groq request body: model, temperature, reasoning settings, both prompts and the token
+    limit.
+  - The same request is then answered from the file. A run stopped by a daily limit continues
+    where it stopped, and a repeated run gets the same replies even though answers are sampled
+    at temperature 0.6.
+  - Any change to a prompt, a chunk or a model changes the key, so a stale reply is never used.
+  - A saved reply keeps its original reply time, for latency.
+- **Pacing:** at most `--max-llm-calls` provider calls per model per run (default 100) and
+  `--seconds-between-calls` between them (default 20, as in 064). Reaching the limit stops the
+  run like a 429.
+- **Alternatives:** the app's answer cache in Postgres (keyed by question, not by prompt, and it
+  would mix evaluation answers into the answers table); no cache, which wastes the free plan's
+  daily tokens on reruns.
+- **Trade-off:** the file grows with every new prompt. Deleting it is safe; it only costs calls.
+
+## 077: The final command: `python -m eval.final`
+
+**Phase 6.** One command for the final test result.
+
+- **What it measures:** the configuration in the code and `.env` (`AnswerConfig`,
+  `DEFAULT_CHUNK_CONFIG`, `EMBEDDING_MODEL`, `RERANKER_MODEL`, `LLM_MODEL`), not command-line
+  options. The final result therefore describes what students get, and the configuration
+  chosen on dev must first be put into the code.
+- **What it needs:** `--judge-validation <folder>`, an acceptable validation of the current
+  `JUDGE_MODEL` and judge prompt (073).
+- **Repeat guard:** it refuses to run when `eval/results/final/` already holds a test result,
+  unless `--allow-repeat` is given, as in `eval.retrieval.final`.
+- **Steps:** it answers every test question (074), then judges the answered ones. Nothing is
+  written until every question is done.
+- **Output:** `eval/results/final/<UTC time>/`:
+  - results.json, with `final_test_result: true`, the exact configuration, model names, prompt
+    hashes and prices;
+  - summary.md, titled "FINAL TEST RESULT", with retrieval metrics by language, refusal rates,
+    answer quality with the validation's kappas, average cost per question, average latency
+    and the ids of questions that failed each check;
+  - traces/answers.md, git-ignored.
+- **Alternative:** separate final commands per area, which would use the test set several times.
+- **Trade-off:** changing the configuration for the final means changing the app's code first.
+  That is intended: the test result must describe the deployed system.

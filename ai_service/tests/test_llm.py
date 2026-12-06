@@ -62,6 +62,15 @@ def test_groq_client_sends_both_prompts_and_the_answer_settings() -> None:
     }
 
 
+def test_groq_client_sends_the_temperature_it_was_given() -> None:
+    post = RecordingPost(GROQ_REPLY)
+    client = GroqClient(api_key="gsk_test", model="openai/gpt-oss-20b", post=post, temperature=0.0)
+
+    client.complete("system", "user", max_output_tokens=512)
+
+    assert post.calls[0]["body"]["temperature"] == 0.0
+
+
 def test_groq_client_returns_the_text_and_token_counts() -> None:
     client = GroqClient(
         api_key="gsk_test", model="openai/gpt-oss-120b", post=RecordingPost(GROQ_REPLY)

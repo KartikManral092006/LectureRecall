@@ -170,7 +170,13 @@ lecturerecall/
 ├── eval/
 │   ├── data/asr/               clips and same-named .txt references (git-ignored) + README
 │   ├── data/questions/         dev.csv and test.csv (Phase 3B) + README with the format
+│   ├── data/labels/            dev-answers.csv labeled by the owner (Phase 6) + README;
+│   │                           its -excerpts.md (lecture text) is git-ignored
 │   ├── asr/, retrieval/, answers/, pilot/    evaluation code (Python)
+│   ├── answers/                run (dev answers, labeling sheet), judge, agreement,
+│   │                           validate_judge, llm_cache (DECISIONS 070 to 076)
+│   ├── final.py                python -m eval.final, the final test result (DECISIONS 077)
+│   ├── cache/                  LLM replies keyed by request hash (git-ignored, DECISIONS 076)
 │   ├── records.py              git state, machine, sha256 and JSON helpers for every run
 │   ├── tests/                  pytest files for the evaluation code
 │   └── results/<area>/<timestamp>/           results.json and summary.md, generated
@@ -204,7 +210,7 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027)    |
 | `EMBEDDING_MODEL`            | api, worker        | sentence-transformers model (Phase 3A)      |
 | `RERANKER_MODEL`             | api                | cross-encoder model (Phase 3A)              |
-| `LLM_API_KEY`, `LLM_MODEL`   | api, training      | optional key (none: answers are search results only, DECISIONS 063) and model |
+| `LLM_API_KEY`, `LLM_MODEL`   | api, training, eval | optional key (none: answers are search results only, DECISIONS 063) and model |
 | `JUDGE_MODEL`                | eval               | LLM-as-judge model (Phase 6)                |
 | `LLM_INPUT_PRICE_PER_MTOK`   | api, eval          | USD per million input tokens                |
 | `LLM_OUTPUT_PRICE_PER_MTOK`  | api, eval          | USD per million output tokens               |
@@ -398,6 +404,9 @@ python -m ai_service.training.build_training_set --course CS-OS-2026
 python -m ai_service.embed_chunks --course CS-OS-2026 --model models/finetuned/<name>
 python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/<name>
 curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "content-type: application/json" -d '{"course_id": 4, "user_id": 1, "question": "semaphore kya hai"}' localhost:8010/answer
+python -m eval.answers.run                   (dev answers + labeling sheet; LLM calls: ask first)
+python -m eval.answers.validate_judge        (judge vs owner labels; LLM calls: ask first)
+python -m eval.final --judge-validation eval/results/judge/<UTC time>   (test set, once)
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

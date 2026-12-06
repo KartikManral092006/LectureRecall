@@ -183,6 +183,27 @@ def limit_reason(
     return None
 
 
+def is_refused(hits: list[SearchHit], config: AnswerConfig) -> bool:
+    score = best_score([hit.scores for hit in hits], config.search_mode)
+    return should_refuse(score, config.refusal_threshold)
+
+
+def prompt_chunks(hits: list[SearchHit], config: AnswerConfig) -> list[ChunkDetails]:
+    return [hit.chunk for hit in hits[: config.chunks_in_prompt]]
+
+
+def generate_outcome(
+    llm: LLMClient,
+    llm_settings: LLMSettings,
+    config: AnswerConfig,
+    question: str,
+    hits: list[SearchHit],
+) -> Outcome:
+    chunks = prompt_chunks(hits, config)
+    generation = ask_llm(llm, config, question, chunks)
+    return outcome_from_generation(generation, chunks, llm_settings)
+
+
 def decide_outcome(
     connection: psycopg.Connection,
     tools: AnswerTools,
@@ -190,8 +211,7 @@ def decide_outcome(
     cache_key: CacheKey,
     hits: list[SearchHit],
 ) -> Outcome:
-    score = best_score([hit.scores for hit in hits], tools.config.search_mode)
-    if should_refuse(score, tools.config.refusal_threshold):
+    if is_refused(hits, tools.config):
         return Outcome("not_covered", "below_refusal_threshold")
     cached = find_cached_answer(connection, cache_key)
     if cached is not None:
@@ -201,9 +221,7 @@ def decide_outcome(
     reason = limit_reason(connection, tools.limits, request.user_id)
     if reason is not None:
         return Outcome("search_only", reason)
-    chunks = [hit.chunk for hit in hits[: tools.config.chunks_in_prompt]]
-    generation = ask_llm(tools.llm, tools.config, request.question, chunks)
-    return outcome_from_generation(generation, chunks, tools.llm_settings)
+    return generate_outcome(tools.llm, tools.llm_settings, tools.config, request.question, hits)
 
 
 def elapsed_milliseconds(started: float) -> int:

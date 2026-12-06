@@ -61,7 +61,11 @@ def post_json(
 
 
 def chat_request_body(
-    model: str, system_prompt: str, user_prompt: str, max_output_tokens: int
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    max_output_tokens: int,
+    temperature: float = TEMPERATURE,
 ) -> dict[str, Any]:
     return {
         "model": model,
@@ -70,7 +74,7 @@ def chat_request_body(
             {"role": "user", "content": user_prompt},
         ],
         "max_completion_tokens": max_output_tokens,
-        "temperature": TEMPERATURE,
+        "temperature": temperature,
         "reasoning_effort": REASONING_EFFORT,
         "include_reasoning": False,
     }
@@ -97,6 +101,7 @@ class GroqClient:
     api_key: str = field(repr=False)
     model: str
     post: PostJson = post_json
+    temperature: float = TEMPERATURE
 
     def complete(self, system_prompt: str, user_prompt: str, max_output_tokens: int) -> LLMResponse:
         headers = {
@@ -104,6 +109,8 @@ class GroqClient:
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
         }
-        body = chat_request_body(self.model, system_prompt, user_prompt, max_output_tokens)
+        body = chat_request_body(
+            self.model, system_prompt, user_prompt, max_output_tokens, self.temperature
+        )
         document = self.post(GROQ_CHAT_COMPLETIONS_URL, headers, body, REQUEST_TIMEOUT_SECONDS)
         return response_from_document(document, self.model)

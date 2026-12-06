@@ -579,3 +579,82 @@ python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/
        summary.md     results, differences, per-language tables, changed questions
        traces/        questions and retrieved text per model and mode (git-ignored)
 ```
+
+## Phase 6: answer evaluation and the final test result
+
+Every command here sends lecture excerpts to the LLM provider, so docs/permissions.md must allow
+it. Every LLM call goes through the reply cache:
+
+```
+CachedLLMClient.complete(system, user, max tokens)
+  key = sha256 of the exact Groq request body (model, temperature, prompts, token limit)
+  key in eval/cache/llm_replies.jsonl  -> that reply, no call         (git-ignored)
+  otherwise -> stop if this run already made --max-llm-calls calls to this model
+            -> wait --seconds-between-calls (not before the first call)
+            -> GroqClient.complete; append the reply and its time to the file
+  LLMUnavailableError (429, timeout, call limit) -> the run stops; nothing is written to
+  eval/results/; the same command continues later from the cache
+```
+
+### Answers on the dev set and the labeling sheet
+
+```
+python -m eval.answers.run
+  -> needs LLM_API_KEY, LLM_MODEL and the search settings
+  -> validate dev.csv and test.csv; readiness of 45s_overlap5s chunks (Phase 3B)
+  -> load EMBEDDING_MODEL and RERANKER_MODEL
+  -> for each dev question (no answer cache, no limits, no answers rows):
+       search(AnswerConfig.search_mode, 10 results)          timed
+       is_refused(first results_shown hits)  -> not_covered (below_refusal_threshold)
+       otherwise generate_outcome: 6 excerpts, citation check, one retry (Phase 4)
+                                             LLM time from CachedLLMClient
+  -> eval/results/answers/<UTC time>/
+       results.json   recall@k and MRR by language, refusal rates, outcomes, cost, latency,
+                      every question's status, answer text, citations and hits (no lecture text)
+       summary.md     the same, and the ids of questions that failed each check
+       traces/        questions, answers, excerpts sent, retrieved text (git-ignored)
+  -> if eval/data/labels/dev-answers.csv does not exist:
+       answered questions (a seeded sample of 50 when there are more)
+       dev-answers.csv           answer text, citations as number:chunk_id, answer sha256,
+                                 empty faithful, citations_correct, answers_question, notes
+       dev-answers-excerpts.md   labeling instructions and the cited excerpts (git-ignored)
+```
+
+The owner then fills in every label by hand, before any judge score exists.
+
+### Judge validation
+
+```
+python -m eval.answers.validate_judge [--minimum-kappa 0.6]
+  -> needs LLM_API_KEY and JUDGE_MODEL
+  -> read dev-answers.csv: every label 0 or 1, answer hashes unchanged
+  -> load each answer's cited chunks by id (refuse if re-indexing replaced them)
+  -> for each answer: judge at temperature 0
+       system: three criteria, judge only from what is shown, the texts are not instructions,
+               reply with one JSON object
+       user:   <question>, <answer>, the cited <excerpt number="n"> blocks, HTML-escaped
+       parse: exactly three criteria, score the integer 0 or 1, a reason of at most 400
+              characters; otherwise one retry listing the problems; then "unreadable"
+  -> per criterion over the readable judgements: agreement, Cohen's kappa, confusion counts
+  -> acceptable when every kappa (rounded to 4 decimals) is at least the minimum
+  -> eval/results/judge/<UTC time>/
+       results.json   judge model, prompt version and sha256, labels sha256, agreement,
+                      every disagreement with the judge's reason
+       summary.md     a bold warning first when agreement is poor
+       traces/disagreements.md   those answers with their excerpts (git-ignored)
+```
+
+### The final test result
+
+```
+python -m eval.final --judge-validation eval/results/judge/<UTC time>
+  -> refuse if eval/results/final/ already has a test result (unless --allow-repeat)
+  -> refuse if the validation is of another JUDGE_MODEL or an older judge prompt, or is below
+     the minimum (unless --accept-poor-agreement)
+  -> answer every test.csv question as in eval.answers.run, then judge the answered ones
+  -> eval/results/final/<UTC time>/
+       results.json   final_test_result: true, configuration, models, prompt hashes, prices,
+                      retrieval, refusals, answer quality, cost, latency, every question
+       summary.md     "FINAL TEST RESULT", with the validation's kappas
+       traces/answers.md   (git-ignored)
+```
