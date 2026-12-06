@@ -139,14 +139,16 @@ lecturerecall/
 │   ├── job_queue.py            claim, retry, release and finish jobs (DECISIONS 022, 023)
 │   ├── transcription.py        audio windows and faster-whisper; also used by the notebook
 │   ├── import_transcript.py    loads transcript JSON from the notebook
+│   ├── romanize.py             Devanagari to Roman script, spelling folding (DECISIONS 032, 033)
 │   ├── training/               embedding fine-tuning (Phase 5)
 │   └── tests/
 ├── database/migrations/        001_enable_pgvector.sql, 002_..., applied by npm run migrate
 ├── data/glossary/<course>.txt  one technical term per line (Phase 2A)
 ├── eval/
-│   ├── data/asr/               hand-transcribed clips and references (Phase 2B)
+│   ├── data/asr/               clips and same-named .txt references (git-ignored) + README
 │   ├── data/questions/         dev.csv and test.csv (Phase 3B)
 │   ├── asr/, retrieval/, answers/, pilot/    evaluation code (Python)
+│   ├── tests/                  pytest files for the evaluation code
 │   └── results/<area>/<timestamp>/           results.json and summary.md, generated
 ├── notebooks/                  GPU notebooks: transcription batches, fine-tuning
 ├── models/                     downloaded and fine-tuned models, git-ignored
@@ -346,6 +348,8 @@ cd web && npm run add-member -- --course CS-OS-2026 --email student@example.com 
 cd web && npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
 cd web && npm run dev
 docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
+python -m ai_service.romanize_segments
+HF_HUB_DISABLE_XET=1 python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

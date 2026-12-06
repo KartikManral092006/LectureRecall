@@ -125,9 +125,14 @@ def whisper_token_counter(model: WhisperModel) -> Callable[[str], int]:
 
 
 def load_whisper_model(
-    model_name: str, device: str = "auto", compute_type: str = "auto"
+    model_name: str,
+    device: str = "auto",
+    compute_type: str = "auto",
+    download_root: str | None = None,
 ) -> WhisperModel:
-    return WhisperModel(model_name, device=device, compute_type=compute_type)
+    return WhisperModel(
+        model_name, device=device, compute_type=compute_type, download_root=download_root
+    )
 
 
 def transcribe_samples(

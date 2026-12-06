@@ -7,6 +7,6 @@ extend-exclude = ["web", "storage", "models"]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "C4", "ERA"]
 
 [tool.pytest.ini_options]
-testpaths = ["ai_service/tests"]
+testpaths = ["ai_service/tests", "eval/tests"]
 pythonpath = ["."]
 addopts = "--import-mode=importlib"

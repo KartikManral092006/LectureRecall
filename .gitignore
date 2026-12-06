@@ -13,6 +13,7 @@ eval/data/asr/**/*.m4a
 eval/data/asr/**/*.flac
 eval/data/asr/**/*.ogg
 eval/data/asr/**/*.mp4
+eval/data/asr/**/*.txt
 eval/results/**/traces/
 
 node_modules

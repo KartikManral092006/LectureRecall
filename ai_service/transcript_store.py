@@ -1,11 +1,12 @@
 import psycopg
 
+from ai_service.romanize import romanize
 from ai_service.transcription import TranscriptSegment
 
 INSERT_SEGMENT_SQL = """
 INSERT INTO transcript_segments
-       (lecture_id, asr_model, segment_index, start_seconds, end_seconds, text)
-VALUES (%s, %s, %s, %s, %s, %s)
+       (lecture_id, asr_model, segment_index, start_seconds, end_seconds, text, romanized_text)
+VALUES (%s, %s, %s, %s, %s, %s, %s)
 """
 
 
@@ -31,6 +32,7 @@ def insert_segments(
             segment.start_seconds,
             segment.end_seconds,
             segment.text,
+            romanize(segment.text),
         )
         for offset, segment in enumerate(segments)
     ]

@@ -257,3 +257,43 @@ GET /lectures/12
                               scroll it into view if it is not visible
        click a line        -> video.currentTime = segment start, play()
 ```
+
+## Phase 2B: transcription evaluation and romanization
+
+### Romanized text for every segment
+
+```
+insert_segments (worker window or import_transcript)
+  -> for each segment: romanized_text = romanize(text)          ai_service/romanize.py
+       Devanagari words: letters -> syllables -> drop silent schwas -> Roman letters
+         "सेमाफोर एक काउंटर है।" -> "semaphor ek kauntar hai."
+       other text unchanged
+  -> INSERT ... (text, romanized_text)
+
+python -m ai_service.romanize_segments [--all]
+  -> SELECT id, text ... WHERE romanized_text IS NULL (or every row), 500 at a time by id
+  -> UPDATE transcript_segments SET romanized_text = ... in one transaction per batch
+```
+
+### Running the comparison
+
+```
+python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
+  -> eval/data/asr/: pair each audio file with its .txt reference (refuse missing or empty ones)
+  -> download every model into models/huggingface/hub if missing (stop here if one fails)
+  -> ffmpeg converts each clip to 16 kHz mono WAV in a temporary folder
+  -> normalize every reference twice:
+       before script normalization: lowercase, no punctuation
+       after script normalization:  romanize, fold spelling, lowercase, no punctuation
+  -> for each model (base, small, large-v3 by default):
+       load it from models/huggingface/hub, timed separately
+       warm up on 30 s of the first clip, untimed
+       for prompt in (none, "Glossary: ..." from the glossary file):
+         for each clip: iter_transcribed_windows (the worker's code), timed
+           WER before and after script normalization (jiwer alignment)
+           for each glossary term in the reference: were all its words matched there?
+  -> eval/results/asr/<UTC time>/
+       results.json   ids, settings, machine, timings and scores (no transcript text)
+       summary.md     one row per configuration, terms table, per-clip WER
+       traces/        references and transcriptions per configuration and clip (git-ignored)
+```

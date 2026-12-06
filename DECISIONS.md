@@ -479,3 +479,103 @@ over plain HTTPS instead of its newer Xet transfer.
   loading.
 - Trade-off: possibly slower first downloads of large models. Each model downloads only once
   (029).
+
+## 032: Romanization with our own Hindi rules
+
+**Phase 2B, the owner's choice.** Whisper may write Hindi in Devanagari while the references
+use Roman script, and students will type search queries in Roman script. `ai_service/romanize.py`
+converts Devanagari to Roman letters the way Hinglish is usually typed. Text in other scripts is
+left unchanged.
+
+- A table maps each consonant, independent vowel and vowel sign to Roman letters. Long and short
+  vowels get the same letter (`ा` and `अ` are both `a`), nukta letters get their Urdu sounds
+  (`ज़` is `z`, `फ़` is `f`), and Devanagari digits and dandas become `0`-`9` and `.`.
+- Every consonant carries an unwritten `a` (schwa) unless a vowel sign or virama follows. Hindi
+  does not pronounce many of them, so the standard schwa-deletion rule is applied: drop the final
+  schwa when the syllable before it has a vowel (`घर` ghar, but `शून्य` shunya), and, scanning
+  from right to left, drop a medial schwa between a vowel-consonant and a consonant-vowel
+  (`करते` karte, `समझते` samajhte). A schwa carrying a nasal sign or visarga is kept.
+- Anusvara is `m` before p, b and m, and `n` elsewhere (`संबंध` sambandh, `हिंदी` hindi).
+  Chandrabindu is `n`, visarga is `h`. An `ए` right after a vowel gets a `y` (`लिए` liye).
+- Known errors of the heuristic: it does not know morpheme boundaries, so some words lose a
+  schwa they keep (`इंतज़ार` comes out intzar), and English words that Whisper wrote in
+  Devanagari do not round-trip to English spelling (`सेमाफोर` is semaphor, not semaphore).
+- Alternatives considered: uroman (one small dependency, but it keeps medial schwas: `करते`
+  would be karate; checked in its source), Aksharamukha's "Roman (Colloquial)" (AGPL-3.0,
+  heavier dependencies), AI4Bharat IndicXlit (neural and natural-looking, but needs fairseq,
+  whose last release has no packages for Python 3.12).
+- Trade-off: no dependency and every line can be explained, but the edge cases are ours to
+  maintain. Changing a rule changes stored romanized text, which `romanize_segments --all`
+  recomputes (037).
+
+## 033: Spelling folding, and what "after script normalization" means
+
+**Phase 2B.** Hinglish has no standard spelling ("haan" and "han", "theek" and "thik"), so
+`fold_spelling` lowercases and merges common variants: runs of `a`, `i` or `u` become one
+letter, `ee` and `oo` become `i` and `u`, `ph` becomes `f`, `w` becomes `v`.
+
+- WER before script normalization: both texts lowercased, apostrophes removed, other punctuation
+  and symbols replaced by spaces (`eval/asr/normalization.py`).
+- WER after script normalization: both texts romanized (032), folded, then the same steps.
+- Folding is applied to English words too ("look" becomes "luk") on both sides, so it can only
+  hide an error when the reference and the transcription differ by one of these variants.
+- Trade-off: "after" is the fairer number for mixed-script output, and "before" shows how much
+  of the error is only script. Both are reported.
+
+## 034: How WER and the term error rate are computed
+
+**Phase 2B.** jiwer 4.0 aligns each clip's normalized reference and transcription.
+
+- Corpus WER for a configuration is all substitutions, deletions and insertions over all
+  reference words, summed across clips, so long clips weigh more than short ones. Per-clip WER
+  is in results.json and the summary.
+- Term error rate: each glossary term is normalized like the text (after script normalization)
+  and found in each reference as a whole-word sequence. An occurrence is correct only if every
+  one of its words is matched in the alignment at that position. A term written correctly
+  somewhere else in the transcription does not count. The rate is missed occurrences over all
+  occurrences, summed across clips; with no occurrences it is reported as n/a.
+- Alternative: count each term in reference and transcription and compare the counts. Simpler,
+  but an invented term elsewhere would cancel out a missed one.
+
+## 035: Measuring speed
+
+**Phase 2B.** Real-time factor = seconds spent transcribing / seconds of audio, summed over the
+clips of a configuration. Below 1 is faster than real time.
+
+- Model loading is timed separately and not counted. After loading, each model transcribes the
+  first 30 seconds of the first clip once, untimed, because the first call includes one-time
+  setup.
+- Clips go through the production code (`iter_transcribed_windows`, with the same voice activity
+  detection and glossary prompt), after the same ffmpeg conversion to 16 kHz mono WAV.
+- results.json records the machine (platform, CPU count), the device and compute type that
+  CTranslate2 actually used, and the faster-whisper, CTranslate2 and jiwer versions. Speeds from
+  different machines (laptop CPU, Docker, a Colab GPU) are not comparable.
+- Trade-off: one run per configuration, so other programs on the machine add noise to the times.
+
+## 036: Evaluation data, models compared, and outputs
+
+**Phase 2B.** `eval/data/asr/` holds one audio file and one same-named `.txt` reference per clip,
+plus the owner's README with the rule for Hindi words. Audio and references are lecture content
+and git-ignored; only the README is committed.
+
+- `python -m eval.asr.run --glossary data/glossary/<COURSE>.txt` compares, by default, `base`,
+  `small` and `large-v3` (the owner's choice of candidates), each with and without the glossary
+  prompt, on exactly the same clips. `--models` changes the list.
+- Each run writes `eval/results/asr/<UTC time>/results.json` (ids, settings, timings, scores,
+  no transcript text), `summary.md` (one row per configuration, the glossary terms, per-clip
+  WER) and `traces/<configuration>/<clip>.json` with the references and transcriptions. traces/
+  is git-ignored because it contains lecture text.
+- Models are downloaded into `models/huggingface/hub`, the cache the containers use (029), so
+  the worker does not download the chosen model again.
+- Every model is downloaded before any clip is transcribed, after the glossary and clips have
+  been checked. A failed download (a full disk, no network) stops the run at once with a
+  message, instead of after an hour of transcription whose results would be lost, and a typo in
+  a path never costs a 3 GB download.
+- The summary reports numbers only. Choosing the model is the owner's decision.
+
+## 037: Romanized text is stored with every segment
+
+**Phase 2B.** `insert_segments` saves `romanized_text = romanize(text)` with each segment, so
+transcripts from the worker and from `import_transcript` both have it. Phase 3A keyword search
+will use it. `python -m ai_service.romanize_segments` fills segments saved without it, in batches
+of 500; `--all` recomputes every segment after the rules change.

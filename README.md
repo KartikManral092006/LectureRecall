@@ -6,8 +6,9 @@ Transcription, retrieval and answers are each measured with their own evaluation
 
 **Status:** Phase 2A. Imported lectures are transcribed with faster-whisper by a background
 worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
-the video: the line being spoken is highlighted, and clicking a line jumps there. Transcription
-quality has not been measured yet (Phase 2B).
+the video: the line being spoken is highlighted, and clicking a line jumps there. Phase 2B adds
+an evaluation that compares transcription models on hand-transcribed clips; its results will
+appear here once it has run on real clips.
 
 ## Quick start
 
@@ -66,6 +67,21 @@ If your laptop is too slow, set `WORKER_JOB_KINDS=extract_audio` in `.env` and r
 ```bash
 docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
 ```
+
+## Transcription evaluation
+
+Put hand-transcribed clips in `eval/data/asr/` as described in
+[eval/data/asr/README.md](eval/data/asr/README.md), then, from the repository root:
+
+```bash
+source .venv/bin/activate
+HF_HUB_DISABLE_XET=1 python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
+```
+
+It compares `base`, `small` and `large-v3` (change with `--models`), each with and without the
+glossary prompt, and writes `eval/results/asr/<UTC time>/summary.md`. The first run downloads
+the models into `models/` before transcribing anything (`large-v3` is about 3 GB, so check free
+disk space first) and takes a while on a CPU.
 
 ## Checks
 
