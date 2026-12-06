@@ -99,7 +99,8 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
   `web/node_modules/next/dist/docs/` before using a Next.js API (see web/AGENTS.md).
 - ai_service/: Python 3.12 in Docker (3.11+ on the host), FastAPI and uvicorn for ai_api,
   psycopg 3 for the database, faster-whisper for transcription, jiwer for the ASR evaluation
-  (2B), sentence-transformers (on PyTorch) and rank-bm25 for search (3A).
+  (2B), sentence-transformers (on PyTorch) and rank-bm25 for search (3A). Fine-tuning needs
+  sentence-transformers[train] (datasets, accelerate), installed only in the GPU notebook (5).
 - One Docker image (`ai_service/Dockerfile`, with ffmpeg and CPU-only PyTorch, DECISIONS 045)
   runs both ai_api and ai_worker.
 - Search models (DECISIONS 040, 041): embeddings `intfloat/multilingual-e5-base` (768 numbers,
@@ -159,10 +160,13 @@ lecturerecall/
 │   ├── refusal.py              refusal score per search mode (DECISIONS 058)
 │   ├── answers.py              AnswerConfig and the answer flow (DECISIONS 054, 060 to 062)
 │   ├── answer_store.py         answer rows, citations, cache lookup, limit counts
-│   ├── training/               embedding fine-tuning (Phase 5)
+│   ├── embed_chunks.py         embeds existing chunks with another model (DECISIONS 068)
+│   ├── training/               fine-tuning (Phase 5, host only): generate_questions, leakage,
+│   │                           build_training_set, train_embeddings (self-contained, notebook)
 │   └── tests/
 ├── database/migrations/        001_enable_pgvector.sql, 002_..., applied by npm run migrate
 ├── data/glossary/<course>.txt  one technical term per line (Phase 2A)
+├── data/training/<course>/     synthetic questions and training sets (git-ignored, Phase 5)
 ├── eval/
 │   ├── data/asr/               clips and same-named .txt references (git-ignored) + README
 │   ├── data/questions/         dev.csv and test.csv (Phase 3B) + README with the format
@@ -389,6 +393,10 @@ python -m eval.retrieval.build_chunks --course CS-OS-2026 --chunk-configs 30s_ov
 python -m eval.retrieval.run
 python -m eval.retrieval.final --mode <mode> --chunk-config <name>   (test set, once, chosen on dev)
 python -m eval.answers.tune_refusal          (dev set only, no LLM calls)
+python -m ai_service.training.generate_questions --course CS-OS-2026      (LLM calls: ask first)
+python -m ai_service.training.build_training_set --course CS-OS-2026
+python -m ai_service.embed_chunks --course CS-OS-2026 --model models/finetuned/<name>
+python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/<name>
 curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "content-type: application/json" -d '{"course_id": 4, "user_id": 1, "question": "semaphore kya hai"}' localhost:8010/answer
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest

@@ -138,6 +138,39 @@ python -m eval.retrieval.run
 `python -m eval.retrieval.final --mode <mode> --chunk-config <name>` with the configuration
 chosen from the dev results.
 
+## Embedding fine-tuning
+
+This trains the embedding model on synthetic student questions about the course's own lectures,
+then measures on the dev questions whether search gets better. Generating the questions sends
+every chunk to the LLM provider, and training uploads them to a free GPU notebook, so
+[docs/permissions.md](docs/permissions.md) must allow both. From the repository root, with `.env`
+loaded as in "Retrieval evaluation":
+
+```bash
+python -m ai_service.training.generate_questions --course CS-OS-2026
+python -m ai_service.training.build_training_set --course CS-OS-2026
+```
+
+`generate_questions` makes at most 20 LLM calls per run (`--max-calls`), five chunks per call,
+with 20 seconds between calls; run it again to continue, for example the next day if it stopped
+at the daily limit. `build_training_set` removes questions that match or are very similar to any
+dev or test question (`--similarity-threshold`, default 0.9), prints how many it removed by each
+rule, and writes `train.jsonl`, `validation.jsonl`, `manifest.json` and `leakage.md` to
+`data/training/CS-OS-2026/<UTC time>/`. Read `leakage.md` before training.
+
+Train with [notebooks/finetune_embeddings.ipynb](notebooks/finetune_embeddings.ipynb) on Colab
+or Kaggle and put the downloaded model folder in `models/finetuned/` (about 1.1 GB). Then embed
+the chunks with it, next to the base model's embeddings, and compare the two:
+
+```bash
+python -m ai_service.embed_chunks --course CS-OS-2026 --model models/finetuned/<name>
+python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/<name>
+```
+
+The comparison uses only the dev questions, in vector and hybrid_rerank modes, and writes
+`eval/results/embeddings/<UTC time>/summary.md`. Re-indexing a lecture deletes its fine-tuned
+embeddings; run `embed_chunks` again afterwards.
+
 ## Checks
 
 ```bash

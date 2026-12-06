@@ -121,19 +121,42 @@ def course_document(course: CourseLectures) -> dict[str, Any]:
     }
 
 
-def data_document(run: RunInfo) -> dict[str, Any]:
-    questions = run.question_set.questions
+def question_data_document(
+    question_set: QuestionSet, first_results: tuple[QuestionResult, ...]
+) -> dict[str, Any]:
+    questions = question_set.questions
     answerable = [question for question in questions if question.answerable]
-    first_results = run.results[0].questions
     return {
-        "questions_file": str(run.question_set.path),
-        "sha256": file_sha256(run.question_set.path),
+        "questions_file": str(question_set.path),
+        "sha256": file_sha256(question_set.path),
         "questions": len(questions),
         "answerable": len(answerable),
         "not_covered": len(questions) - len(answerable),
         "answerable_by_language": {
             language: len(results_in_language(first_results, language)) for language in LANGUAGES
         },
+    }
+
+
+def data_document(run: RunInfo) -> dict[str, Any]:
+    return question_data_document(run.question_set, run.results[0].questions)
+
+
+def search_document() -> dict[str, Any]:
+    return {
+        "results_per_question": RESULTS_PER_QUESTION,
+        "candidates_per_list": CANDIDATES_PER_LIST,
+        "rerank_candidates": RERANK_CANDIDATES,
+        "rrf_k": RRF_K,
+    }
+
+
+def definitions_document() -> dict[str, str]:
+    return {
+        "correct_chunk": CORRECT_CHUNK_RULE,
+        "recall_at_k": RECALL_RULE,
+        "mrr": MRR_RULE,
+        "language": LANGUAGE_RULE,
     }
 
 
@@ -150,18 +173,8 @@ def results_document(run: RunInfo) -> dict[str, Any]:
         "data": data_document(run),
         "courses": [course_document(course) for course in run.courses],
         "models": {"embedding": run.embedding_model, "reranker": run.reranker_model},
-        "search": {
-            "results_per_question": RESULTS_PER_QUESTION,
-            "candidates_per_list": CANDIDATES_PER_LIST,
-            "rerank_candidates": RERANK_CANDIDATES,
-            "rrf_k": RRF_K,
-        },
-        "definitions": {
-            "correct_chunk": CORRECT_CHUNK_RULE,
-            "recall_at_k": RECALL_RULE,
-            "mrr": MRR_RULE,
-            "language": LANGUAGE_RULE,
-        },
+        "search": search_document(),
+        "definitions": definitions_document(),
         "configurations": [configuration_document(result) for result in run.results],
     }
 
@@ -376,11 +389,11 @@ def trace_question_lines(result: QuestionResult) -> list[str]:
     ]
 
 
-def trace_markdown(run: RunInfo, result: ConfigurationResult) -> str:
+def trace_markdown(title: str, result: ConfigurationResult) -> str:
     answerable = sorted(answerable_results(result.questions), key=worst_first_key)
     not_covered = [question for question in result.questions if not question.question.answerable]
     lines = [
-        f"# {result.configuration.label}, {run.question_set.name} set",
+        f"# {title}",
         "",
         "Answerable questions come first, worst first: no correct chunk, then the largest rank. "
         "Not-covered questions follow.",
@@ -396,7 +409,8 @@ def write_traces(run_folder: Path, run: RunInfo) -> None:
     traces_folder.mkdir()
     for result in run.results:
         path = traces_folder / f"{result.configuration.slug}.md"
-        path.write_text(trace_markdown(run, result), encoding="utf-8")
+        title = f"{result.configuration.label}, {run.question_set.name} set"
+        path.write_text(trace_markdown(title, result), encoding="utf-8")
 
 
 def write_run(output_root: Path, run: RunInfo) -> Path:

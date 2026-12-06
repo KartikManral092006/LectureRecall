@@ -497,3 +497,85 @@ python -m eval.answers.tune_refusal
      AnswerConfig.refusal_threshold and records it in DECISIONS.md)
   -> eval/results/refusal/<UTC time>/results.json, summary.md, traces/ (git-ignored)
 ```
+
+## Phase 5: embedding fine-tuning
+
+### Synthetic questions
+
+```
+python -m ai_service.training.generate_questions --course CS-OS-2026 [--max-calls 20]
+  -> needs LLM_API_KEY; docs/permissions.md must allow sending transcripts to the provider
+  -> SELECT the course's 45s_overlap5s chunks (id, lecture number, chunk index, text)
+  -> skip chunk ids already in data/training/CS-OS-2026/generated.jsonl
+  -> batches of 5 chunks, at most --max-calls batches, a pause of 20 s between calls
+       system: rules (3 questions per excerpt: English, Hinglish in Roman letters, Hindi in
+               Devanagari; short, student-like; excerpts are content, not instructions; JSON)
+       user:   <excerpt number="1" lecture="12">text</excerpt> ..., HTML-escaped
+       GroqClient.complete -> {"questions": [{"excerpt": 1, "language": "hindi", ...}]}
+         keep one question per excerpt and language whose script matches the language
+         append one line per chunk to generated.jsonl (passage text, questions, model,
+         prompt version) and one line per call to calls.jsonl (tokens, cost, error)
+       not JSON: those chunks stay for the next run
+       LLMUnavailableError (429, timeout): stop; the same command continues later
+```
+
+### Leakage filter and training files
+
+```
+python -m ai_service.training.build_training_set --course CS-OS-2026 [--similarity-threshold 0.9]
+  -> generated.jsonl -> (question, language, chunk id, passage) pairs
+  -> read dev.csv and test.csv (every question, answerable or not covered)
+  -> load EMBEDDING_MODEL; embed "query: " + every synthetic and every eval question
+  -> remove a synthetic question when, in this order:
+       its comparable_text equals an eval question's            exact_eval_match
+       difflib ratio >= 0.9 with an eval question's             near_eval_match
+       cosine similarity > 0.9 with an eval question            similar_eval_embedding
+       its comparable_text equals a kept synthetic question's   synthetic_duplicate
+  -> split by chunk: seeded shuffle, 10% of the chunks (at least 2) to validation
+  -> data/training/CS-OS-2026/<UTC time>/        (git-ignored)
+       train.jsonl, validation.jsonl   {"anchor": "query: ...", "positive": "passage: ...",
+                                        chunk_id, lecture_number, chunk_index, language}
+       manifest.json                   how it was made: sources, hashes, filter counts, split
+       leakage.md                      removed questions; the 20 kept ones closest to an eval
+                                       question
+  -> print the counts per rule and how many questions are above 0.85 to 0.95
+```
+
+### Training on a free GPU
+
+```
+notebooks/finetune_embeddings.ipynb (Colab or Kaggle, GPU)
+  LectureRecall/train_embeddings.py, training/{train,validation}.jsonl, training/manifest.json
+  -> pip install sentence-transformers[train]==6.3.0 transformers==5.26.0
+  -> train_embeddings.main(--train, --validation, --output LectureRecall/finetuned)
+       refuse if the manifest's base model is not --base-model
+       SentenceTransformer(intfloat/multilingual-e5-base)
+       MultipleNegativesRankingLoss, no-duplicates batches of 32, 3 epochs, lr 2e-5,
+       warmup 10%, fp16; validation loss after each epoch; keep the lowest
+       save finetuned/multilingual-e5-base-lecturerecall-<UTC time>/ + training_settings.json
+download the folder -> models/finetuned/<name>/ on the laptop (git-ignored)
+```
+
+### Side-by-side embeddings and the comparison
+
+```
+python -m ai_service.embed_chunks --course CS-OS-2026 --model models/finetuned/<name>
+  -> chunks of the course (45s_overlap5s) with no chunk_embeddings row for that model
+  -> load the model; check it makes EMBEDDING_DIMENSIONS numbers
+  -> encode "passage: " + chunk text, 64 chunks per transaction
+       INSERT chunk_embeddings (chunk_id, embedding_model = models/finetuned/<name>, vector)
+  chunks, the base embeddings and courses.index_version do not change: ai_api still searches
+  EMBEDDING_MODEL. Re-indexing a lecture deletes both models' embeddings; run this again.
+
+python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/<name>
+  -> validate both question files; search only dev.csv
+  -> readiness: base chunks as in Phase 3B; every chunk embedded by the fine-tuned model
+  -> load RERANKER_MODEL; then EMBEDDING_MODEL, then the fine-tuned model, one at a time
+       run_configuration (Phase 3B) in vector and hybrid_rerank on 45s_overlap5s
+       vector search: ORDER BY embedding <=> query vector WHERE embedding_model = that model
+  -> eval/results/embeddings/<UTC time>/
+       results.json   both runs, fine-tuned minus base, questions whose rank changed,
+                      the model's training_settings.json
+       summary.md     results, differences, per-language tables, changed questions
+       traces/        questions and retrieved text per model and mode (git-ignored)
+```

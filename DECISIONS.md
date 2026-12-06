@@ -1107,3 +1107,174 @@ the LLM (`llm_model` set, not a copy) created in the last 24 hours. Over a limit
   403 with one message, so answer ids are not revealed. A second rating replaces the first
   (upsert). The thumbs are shown for `answered` and `not_covered`; a `search_only` answer has no
   generated text to rate.
+
+## 064: Synthetic questions: five chunks per LLM call, one question per language
+
+**Phase 5.** `python -m ai_service.training.generate_questions --course <code>` asks the LLM for
+student questions about every 45s_overlap5s chunk of a course, the chunks search uses.
+
+- Five chunks per call and three questions per chunk: one in English, one in Hinglish (Roman
+  letters) and one in Hindi (Devanagari). Asking for one per language gives the language mix of
+  the dev set instead of whatever the model prefers. The parser keeps at most one question per
+  chunk and language, and drops a question whose script does not match its label (Devanagari only
+  in Hindi). The model may write none for a chunk without teaching content (greetings,
+  attendance).
+- The reply is JSON (`{"questions": [{"excerpt", "language", "question"}]}`). A reply in any
+  other form leaves its five chunks for the next run. The prompt presents the excerpts
+  HTML-escaped, as content, and tells the model not to follow instructions inside them, because
+  transcripts are untrusted.
+- Resumable and never repeated: each finished chunk is one line in
+  `data/training/<COURSE>/generated.jsonl` (chunk id, lecture, chunk index, the passage text as
+  sent, the questions, model, prompt version), and a chunk already in that file is never sent
+  again. Every call, failed ones included, is one line in `calls.jsonl` with tokens and cost. An
+  LLM error (a 429, a timeout) stops the run; the same command continues later. `--max-calls`
+  (default 20) and `--seconds-between-calls` (default 20) keep a run inside a free plan's
+  per-minute and daily token limits. Both defaults are guesses, not measured.
+- The passage text is stored next to the questions so a pair stays what the model saw, even if
+  the chunks are rebuilt later (rebuilt chunks get new ids).
+- Sending chunks to the provider needs the teacher's agreement in docs/permissions.md, as for
+  answers. The command cannot check that file; its help text and the README say so.
+- `ai_service/training/` is host-side tooling like `eval/`: it reuses eval's question reader and
+  record helpers, and ai_api and the worker never import it.
+- Alternatives: one call per chunk (simpler, but five times the requests and the prompt overhead);
+  letting the model choose languages (an unbalanced mix); a local model (no GPU on the laptop).
+- Trade-off: an unusable reply wastes a call; the questions are only as realistic as the prompt
+  makes them, and no person checks them.
+
+## 065: The leakage filter
+
+**Phase 5.** `python -m ai_service.training.build_training_set --course <code>` removes, checking
+in this order, every synthetic question that:
+
+1. has the same words as a dev or test question after `comparable_text` (lowercase, Devanagari
+   romanized, spellings folded, no punctuation): `exact_eval_match`;
+2. has nearly the same words: difflib ratio at or above `--near-duplicate-ratio` (default 0.90)
+   with a dev or test question: `near_eval_match`;
+3. has an embedding whose cosine similarity with a dev or test question's embedding is above
+   `--similarity-threshold` (default 0.90), both embedded by the base EMBEDDING_MODEL with the
+   `query: ` prefix: `similar_eval_embedding`;
+4. has the same words as an earlier synthetic question that was kept: `synthetic_duplicate`.
+
+- Every dev and test question counts, answerable or not covered, from every course.
+- Why 0.90: the multilingual-e5 model card says its cosine similarities sit between about 0.7 and
+  1.0 (it was trained with a low temperature), so thresholds that are strict for other models
+  (0.7, 0.8) would remove almost everything that shares a topic. 0.90 is a starting value, not
+  tuned. Each build prints and records how many questions are above 0.85, 0.88, 0.90, 0.92 and
+  0.95, and writes the 20 kept questions closest to an eval question to `leakage.md`
+  (git-ignored) to be checked by eye. Lowering the threshold is the safe direction.
+- Near-duplicate text is checked against eval questions only, not between synthetic questions:
+  difflib over every pair of thousands of synthetic questions is slow, and two similar synthetic
+  questions only repeat training data; they do not leak.
+- What the filter cannot do: every chunk is a training passage, so the chunks that answer test
+  questions are in the training data as positives for other questions. Only the questions are
+  held out. The comparison therefore measures whether the model learned to match real student
+  wording to these lectures, which is what the pilot needs, and says nothing about lectures it
+  never saw.
+- Alternatives: exact matches only (misses paraphrases, the main leak); a lower default such as
+  0.85 (safer, removes more useful data); an LLM or cross-encoder judging each pair (slower,
+  another model to trust).
+- Trade-off: one number decides how close is too close. A synthetic question on the same topic as
+  a test question but worded differently stays, by design.
+
+## 066: Training files: prefixed anchor and positive, split by chunk
+
+**Phase 5.**
+
+- `train.jsonl` and `validation.jsonl` hold one JSON object per line: `anchor` (`query: ` +
+  question) and `positive` (`passage: ` + chunk text), plus `chunk_id`, `lecture_number`,
+  `chunk_index` and `language`, which training ignores and tracing uses. The prefixes are the base
+  model's (`text_prefixes`), written into the data so the files show exactly what the model reads
+  and the training script needs to know nothing about e5.
+- The split is by chunk, not by question: a seeded shuffle of the chunk ids sends 10% of them
+  (`--validation-share`), and at least 2, to validation with all of their questions. Splitting by
+  question would put the same passage in both files and make the validation loss look better
+  than it is. At least 2, because MultipleNegativesRankingLoss needs another passage in the batch:
+  in a CPU smoke test with one validation chunk, every validation batch held one pair and the
+  validation loss was 0.0 after every epoch, so it could not pick an epoch.
+- Neighbouring 45s_overlap5s chunks share 5 seconds of text, so a validation chunk's neighbour can
+  be in training. The validation loss is only used to pick the best epoch, so this is accepted.
+- `manifest.json` next to the files records the command, git state, the generated file's sha256,
+  chunks, questions, LLM models, prompt versions, calls, tokens and cost; both question files'
+  sha256 and counts; the filter's settings, rules and counts; the split's settings and the pairs,
+  chunks and languages in each part; and the format.
+- `data/training/` is git-ignored: it holds transcript text and questions made from it.
+
+## 067: The training script and its settings
+
+**Phase 5.**
+
+- `ai_service/training/train_embeddings.py` imports only the standard library, torch and
+  sentence-transformers, so the notebook uploads that one file (the repository has no remote to
+  clone, as for transcription). `datasets` is imported inside the one function that builds the
+  datasets, because only the training machine installs it; the laptop's tests read the training
+  files with the same script without it. `notebooks/finetune_embeddings.ipynb` pins
+  sentence-transformers[train] 6.3.0 and transformers 5.26.0, the laptop's versions.
+- MultipleNegativesRankingLoss (in-batch negatives, cosine similarity, scale 20) with the
+  no-duplicates batch sampler, so two questions about the same chunk are never in one batch, where
+  their passage would be both the positive and a negative.
+- Settings: 3 epochs, batch size 32, learning rate 2e-5, warmup over the first 10% of steps, seed
+  42, fp16 on a GPU. These are common starting values for fine-tuning a base-size embedding
+  model, not tuned on this data. The validation loss is measured after each epoch and the
+  checkpoint with the lowest one is kept (`load_best_model_at_end`). Checkpoints hold weights only
+  and go to a temporary folder on the notebook machine, so only the final model reaches Drive.
+- The model folder is named `<base model short name>-lecturerecall-<UTC time>`, for example
+  `multilingual-e5-base-lecturerecall-2026-12-06T10-15-00Z`. The name keeps the `e5` part, so
+  `text_prefixes` still adds `query: ` and `passage: `. `training_settings.json` inside it records
+  the settings, the data files' sha256, the training set's manifest, the validation loss per
+  epoch, the final training loss, the checkpoint kept, the time, the library versions and the GPU.
+- The script refuses to train when the manifest names another base model than the one given,
+  because the prefixes in the data belong to that model.
+- Checked on the laptop's CPU with a tiny random model (not e5) and a handful of hand-written
+  pairs: training, choosing the checkpoint and saving work with sentence-transformers 6.3.0,
+  transformers 5.26.0 and datasets 5.2.0. It has not yet run on a GPU or on real data.
+- Alternatives: tuning the settings on dev retrieval (every try costs a GPU session; possible
+  later); hard-negative mining or GISTEmbed (better negatives, more parts to explain); LoRA (not
+  needed: a base-size model fits a free GPU).
+- Trade-off: one untuned run. If fine-tuning does not help, the settings are a possible reason,
+  next to the data.
+
+## 068: Base and fine-tuned embeddings side by side
+
+**Phase 5.**
+
+- `python -m ai_service.embed_chunks --course <code> --model models/finetuned/<name>` embeds the
+  course's existing chunks (45s_overlap5s unless `--chunk-config` says otherwise) with another
+  model and inserts them into `chunk_embeddings` under that model's name. The primary key
+  (chunk_id, embedding_model) keeps the base embeddings. Chunks, lecture status and index_version
+  do not change, so what ai_api searches does not change. Only chunks without an embedding from
+  that model are embedded, in transactions of 64, so a stopped run continues.
+- The model name is the folder path relative to the repository root, and absolute paths are
+  refused, so the same name works on the host and in Docker (`/app/models`).
+- Rebuilding a lecture's chunks (the chunk_and_embed job or build_chunks) deletes its chunks and,
+  with them, every model's embeddings; only EMBEDDING_MODEL's are made again. After re-indexing,
+  run embed_chunks again.
+- Switching ai_api to the fine-tuned model means setting EMBEDDING_MODEL to its folder and
+  restarting ai_api and the worker. The answer cache key (DECISIONS 061) does not contain the
+  embedding model, so answers cached with the old model would still be served until the course's
+  index_version changes; a switch should bump it. Not built now: whether to switch is the owner's
+  decision.
+
+## 069: The comparison: dev set only, same chunks, same reranker
+
+**Phase 5.**
+
+- `python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/<name>` scores
+  EMBEDDING_MODEL and the fine-tuned model on dev.csv with the Phase 3B code
+  (`run_configuration`), in vector mode and in the answer flow's mode (`AnswerConfig.search_mode`,
+  hybrid_rerank), on 45s_overlap5s. Chunks, keyword index and reranker are the same; only the
+  embeddings differ. The test set is not read: if the fine-tuned model is adopted, Phase 6's
+  final command measures it.
+- Before any model loads: the Phase 3B readiness check for the base model, and a check that every
+  chunk has an embedding from the fine-tuned model, counted per chunk because a stopped
+  embed_chunks can leave a lecture half done. The two embedding models load one after the other
+  (8 GB laptop).
+- Output in `eval/results/embeddings/<UTC time>/`: results.json with both runs, fine-tuned minus
+  base for recall@1, @5, @10 and MRR, and every question whose first correct rank changed, plus
+  the fine-tuned model's `training_settings.json`, so the committed result says how the model was
+  made; summary.md; traces/ (git-ignored).
+- Vector mode shows the change in the embeddings alone; hybrid_rerank shows what students would
+  get. On a small course the reranker re-sorts nearly every candidate, which can hide a change in
+  the embeddings: in the CPU smoke test (8 chunks, a random tiny model) the two models differed in
+  vector mode and were identical in hybrid_rerank.
+- Alternatives: also comparing hybrid without reranking (one more mode; it can be added with
+  `--modes`); comparing on the test set (forbidden: it is used once, by `final` commands).

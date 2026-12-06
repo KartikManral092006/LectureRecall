@@ -15,6 +15,7 @@ eval/data/asr/**/*.ogg
 eval/data/asr/**/*.mp4
 eval/data/asr/**/*.txt
 eval/results/**/traces/
+data/training/
 
 node_modules
 .next
