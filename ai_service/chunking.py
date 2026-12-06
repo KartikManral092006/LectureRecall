@@ -1,8 +1,11 @@
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ai_service.romanize import romanize
 from ai_service.transcription import TranscriptSegment
+
+CHUNK_CONFIG_NAME_PATTERN = re.compile(r"(?P<target>\d+(\.\d+)?)s_overlap(?P<overlap>\d+(\.\d+)?)s")
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,24 @@ def check_config(config: ChunkConfig) -> None:
         raise ValueError("target_seconds must be more than 0")
     if not 0 <= config.overlap_seconds < config.target_seconds:
         raise ValueError("overlap_seconds must be at least 0 and less than target_seconds")
+
+
+def parse_chunk_config(name: str) -> ChunkConfig:
+    match = CHUNK_CONFIG_NAME_PATTERN.fullmatch(name)
+    if match is None:
+        raise ValueError(f"{name!r} is not a chunk configuration name like 45s_overlap5s")
+    config = ChunkConfig(float(match["target"]), float(match["overlap"]))
+    check_config(config)
+    if config.name != name:
+        raise ValueError(f"Write the chunk configuration {name!r} as {config.name}")
+    return config
+
+
+def parse_chunk_configs(names: str) -> list[ChunkConfig]:
+    configs = [parse_chunk_config(name.strip()) for name in names.split(",") if name.strip()]
+    if not configs:
+        raise ValueError("Give at least one chunk configuration, for example 45s_overlap5s")
+    return configs
 
 
 def usable_segments(segments: Sequence[TranscriptSegment]) -> list[TranscriptSegment]:

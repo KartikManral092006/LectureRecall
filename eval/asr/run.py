@@ -1,8 +1,5 @@
 import argparse
-import os
-import platform
 import shlex
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
@@ -24,6 +21,7 @@ from ai_service.transcription import (
 from eval.asr.clips import EvaluationDataError, load_clips
 from eval.asr.experiment import ConfigResult, prepare_clip, run_model
 from eval.asr.report import RunInfo, write_run
+from eval.records import git_state, machine_description, print_progress
 
 DEFAULT_MODELS = "base,small,large-v3"
 DEFAULT_CLIPS_FOLDER = Path("eval/data/asr")
@@ -43,27 +41,9 @@ def convert_to_wav(source: Path, destination: Path) -> None:
     run_program(extract_audio_arguments(source, destination))
 
 
-def git_output(arguments: list[str]) -> str:
-    completed = subprocess.run(["git", *arguments], capture_output=True, text=True, check=True)
-    return completed.stdout.strip()
-
-
-def git_state() -> dict[str, Any]:
-    try:
-        commit = git_output(["rev-parse", "--short", "HEAD"])
-        uncommitted_changes = bool(git_output(["status", "--porcelain"]))
-    except (OSError, subprocess.CalledProcessError):
-        return {"commit": None, "uncommitted_changes": None}
-    return {"commit": commit, "uncommitted_changes": uncommitted_changes}
-
-
 def environment_description() -> dict[str, Any]:
     return {
-        "platform": platform.platform(),
-        "machine": platform.machine(),
-        "processor": platform.processor(),
-        "cpu_count": os.cpu_count(),
-        "python": platform.python_version(),
+        **machine_description(),
         "faster_whisper": version("faster-whisper"),
         "ctranslate2": version("ctranslate2"),
         "jiwer": version("jiwer"),
@@ -124,10 +104,6 @@ def run_evaluation(options: argparse.Namespace, command: str, tools: EvaluationT
         results=results,
     )
     return write_run(options.output, run)
-
-
-def print_progress(message: str) -> None:
-    print(message, file=sys.stderr, flush=True)
 
 
 def download_models_into(model_folder: Path, names: list[str]) -> None:

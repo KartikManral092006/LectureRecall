@@ -4,15 +4,17 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 3A. Imported lectures are transcribed with faster-whisper by a background
+**Status:** Phase 3B. Imported lectures are transcribed with faster-whisper by a background
 worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
 the video: the line being spoken is highlighted, and clicking a line jumps there. Transcripts are
 then split into chunks of about 45 seconds and indexed, and the course page has a search box with
 four modes: keyword (BM25 on romanized text, so "ek saath" finds "एक साथ"), vector
 (multilingual-e5-base), hybrid (both, fused with reciprocal rank fusion) and hybrid with a
-cross-encoder reranker. Each result links to the lecture at that moment. Phase 2B added an
-evaluation that compares transcription models on hand-transcribed clips; its results, and the
-retrieval evaluation's (Phase 3B), will appear here once they have run on real data.
+cross-encoder reranker. Each result links to the lecture at that moment. Two evaluations are
+built: one compares transcription models on hand-transcribed clips (Phase 2B), the other
+compares the four search modes and three chunk sizes on real student questions (recall@1, @5,
+@10 and MRR, by language, Phase 3B). Their results will appear here once they have run on real
+data.
 
 ## Quick start
 
@@ -91,6 +93,25 @@ It compares `base`, `small` and `large-v3` (change with `--models`), each with a
 glossary prompt, and writes `eval/results/asr/<UTC time>/summary.md`. The first run downloads
 the models into `models/` before transcribing anything (`large-v3` is about 3 GB, so check free
 disk space first) and takes a while on a CPU.
+
+## Retrieval evaluation
+
+Write the questions in `eval/data/questions/dev.csv` and `test.csv` as described in
+[eval/data/questions/README.md](eval/data/questions/README.md), then, from the repository root:
+
+```bash
+source .venv/bin/activate
+set -a; . ./.env; set +a
+export HF_HOME=models/huggingface
+python -m eval.retrieval.validate --languages
+python -m eval.retrieval.build_chunks --course CS-OS-2026 --chunk-configs 30s_overlap5s,60s_overlap5s
+python -m eval.retrieval.run
+```
+
+`run` compares every search mode with 30, 45 and 60-second chunks on the dev questions and writes
+`eval/results/retrieval/<UTC time>/summary.md`. The test questions are used once, by
+`python -m eval.retrieval.final --mode <mode> --chunk-config <name>` with the configuration
+chosen from the dev results.
 
 ## Checks
 

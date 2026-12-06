@@ -736,3 +736,153 @@ installed. The version is written only once, in `requirements.txt`.
 - Trade-off: the image is much larger. After this change `docker image ls` reports 640 MB of
   compressed content (320 MB before) and 2.78 GB of disk usage, mostly PyTorch, transformers,
   scipy and scikit-learn.
+
+## 046: Question files: one row per correct range, lecture numbers, clock times allowed
+
+**Phase 3B.** `eval/data/questions/dev.csv` and `test.csv` have the columns
+`question_id,question,course,lecture,start_seconds,end_seconds` (format in
+`eval/data/questions/README.md`).
+
+- A question answered in several places has one row per place with the same id; a
+  `not_covered` question has one row with `lecture` set to `not_covered` and no times. Every
+  column holds one plain value, so the file stays easy to fill in a spreadsheet.
+- `lecture` is the lecture number in the course, not the database id: ids change when the
+  database is rebuilt, numbers do not.
+- Times may be seconds (`872.5`) or clock times (`14:32`, `1:02:05`), because the owner reads them
+  off a video player; converting 100+ times by hand invites mistakes. Course codes are upper-cased
+  like everywhere else.
+- The reader collects every problem with its file and line instead of stopping at the first.
+- Alternatives: one row per question with the ranges packed into one cell (`12@872-910;13@40-95`),
+  a small format of its own; fixed columns for up to N ranges (mostly empty columns).
+- Trade-off: a question with several ranges repeats its text; the validator refuses rows of one id
+  whose question or course differ.
+
+## 047: What the validator checks
+
+**Phase 3B.** `python -m eval.retrieval.validate` checks both files together, against the
+database, and lists every problem:
+
+- Format: the exact header, six columns per row, a non-empty id, a question of 1 to 500
+  characters (the search box limit) with Latin or Devanagari letters, a course, a lecture number
+  or `not_covered`, valid times with start before end.
+- Database: the course exists, the lecture exists in it, and the range ends within the lecture's
+  `duration_seconds`.
+- Split: no question id is in both files, and no question text is in both files after
+  `comparable_text` (romanized, spelling-folded, lowercase, no punctuation, the same rule as
+  keyword search), so "What is paging?" and "what is PAGING" are the same question. The same text
+  under two ids inside one file is refused too.
+- `run` and `final` run the same validation first, for both files, and write nothing when it
+  fails.
+- Not checked: near-duplicates with different words. The Phase 5 leakage filter compares
+  embeddings for that.
+
+## 048: A correct chunk, recall@k and MRR
+
+**Phase 3B.** Each question is searched once per configuration for the top 10 chunks
+(`RESULTS_PER_QUESTION`).
+
+- A chunk is correct when it is in the same lecture as one of the question's ranges and the two
+  time ranges overlap: `chunk_start < range_end and range_start < chunk_end`. Touching ends do
+  not count.
+- recall@k (k = 1, 5, 10) is the share of answerable questions with at least one correct chunk in
+  the first k; with several correct ranges any one counts. MRR is the mean of 1 / rank of the
+  first correct chunk, 0 when none of the 10 is correct (so it is MRR@10).
+- Only answerable questions count. `not_covered` questions are still searched and their hits are
+  saved, for the refusal threshold in Phase 4, but they have no correct chunk to find.
+- Metrics of zero questions are reported as n/a, not 0.
+- Trade-off of the overlap rule: it is lenient. A chunk that overlaps the answer by two seconds
+  counts (seen in the synthetic check), and a longer chunk overlaps more ranges, so recall rises
+  with chunk length partly by construction. The summary reports each configuration's chunk count
+  and mean chunk length next to the scores. Alternatives: a minimum overlap in seconds or as a
+  share of the range; requiring the chunk to start inside the range (closer to "the citation
+  lands on the answer", but it punishes chunks that start just before it).
+
+## 049: Question language by a rule, not a model
+
+**Phase 3B.** `detect_language` (`eval/retrieval/language.py`): only Devanagari letters is
+`hindi`; Devanagari and Latin letters together is `hinglish` ("semaphore क्या है"); only Latin
+letters is `hinglish` if one of its words is in a list of 63 common Hindi words written in
+Roman script (kya, hai, kaise, nahi, mein, ...), otherwise `english`.
+
+- Hindi words that are also English words or common abbreviations are left out of the list
+  (the, to, main, use, se, par, jo, ye, hue, matlab), so "What is the main use of SE?" and
+  "plot in MATLAB" stay English. Whole words only: "Kafka" is not "ka".
+- Romanized Hindi without English words ("yeh kya hota hai") counts as Hinglish: it is how
+  students type Hindi on a phone keyboard, and the search sees the same Roman letters.
+- `validate --languages` prints the label of every question so the owner can check the rule on
+  real questions.
+- Alternatives: a language-identification model (another download, with labels for languages,
+  not for Hinglish, and its accuracy on short mixed-script questions would itself need
+  measuring); a language column filled by hand (one more thing to get wrong for 100 questions).
+- Trade-off: a Hinglish question that uses none of the listed words is labelled English.
+
+## 050: Other chunk sizes for the comparison are built by an evaluation command
+
+**Phase 3B.** `python -m eval.retrieval.build_chunks --course <CODE> --chunk-configs
+30s_overlap5s,60s_overlap5s` chunks and embeds every transcribed lecture of a course with the
+given configurations, in the same tables, using the chunking and embedding code of the worker
+(038, 039). Search reads only `DEFAULT_CHUNK_CONFIG`, so the extra configurations change nothing
+for students.
+
+- It does not change `lectures.status` (the lecture's state is about the default configuration),
+  but it adds 1 to the course's `index_version` for every lecture and configuration it writes,
+  like the job: "the course's chunks changed" stays true for anything keyed on it.
+- Chunk configuration names are parsed by `parse_chunk_config` and must be written the way
+  `ChunkConfig.name` writes them (`45s_overlap5s`, not `45.0s_overlap5s`), so one configuration
+  never has two names in the database.
+- The default comparison is 30, 45 and 60 seconds with the same 5-second overlap, so only one
+  thing changes. Both models read at most 512 tokens (`model_max_length` in their downloaded
+  tokenizer configurations) and silently cut the rest. How many tokens a minute of real
+  Hinglish lecture needs has not been measured, so the default stops at 60 s rather than
+  going further; `--chunk-configs` on `run` and `build_chunks` tries other sizes.
+- `run` stops before loading any model when a lecture of a question's course has no chunks of a
+  configuration for `EMBEDDING_MODEL`, printing the `build_chunks` command, and when a question's
+  correct range is in a lecture without a transcript (search could never find it).
+- Alternatives: the worker builds every configuration (slower indexing for every lecture, forever,
+  for an experiment); chunk at evaluation time without saving (the vector mode needs the
+  embeddings in pgvector to test the real search code).
+- Trade-off: the experimental chunks stay in the database until deleted, and rebuilding the
+  default configuration from a new transcript does not rebuild them; run `build_chunks` again
+  after re-transcribing.
+
+## 051: The evaluation runs the real search code in-process, and records how it ran
+
+**Phase 3B.** `python -m eval.retrieval.run` loads `EMBEDDING_MODEL` and `RERANKER_MODEL` on the
+host and calls `ai_service.search.search` directly, once per question, chunk configuration and
+mode (all four by default), so the numbers describe exactly the code ai_api runs.
+
+- Each run writes `eval/results/retrieval/<UTC time>/`:
+  - `results.json`: the command, git commit, machine and library versions, the questions file
+    with its sha256, the course index versions and transcript models, model names, search
+    constants, metric definitions, and for every configuration its scores (overall and by
+    language) and every question's hits: chunk ids, lecture, times, scores, correct or not. No
+    question or transcript text.
+  - `summary.md`: one table of every configuration, the chunk statistics, one table per
+    language, and the answerable questions no configuration found.
+  - `traces/<chunk config>-<mode>.md` (git-ignored): every question with its text, its correct
+    ranges and the retrieved chunk text, worst first, for the failure analysis.
+- Mean search time per question is measured after one untimed search per course and
+  configuration, which builds the BM25 index; it is the host's time, not ai_api's in Docker.
+- The summary says how many percentage points one question is worth, because with about 40 dev
+  questions small differences are one or two questions.
+- Alternative: call ai_api over HTTP (it serves only the default chunk configuration, and the
+  evaluation would depend on the container running).
+
+## 052: The final command uses the test set once
+
+**Phase 3B.** `python -m eval.retrieval.final --mode <mode> --chunk-config <name>` runs exactly
+one configuration, given explicitly (no default, so the choice is the owner's, from the dev
+results), on `test.csv`. Its summary starts with "FINAL TEST RESULT" and names the
+configuration.
+
+- It refuses to run when a final result already exists in the output folder: running the test
+  set again after seeing its numbers and changing the configuration would make it a second dev
+  set. `--allow-repeat` overrides this, and the results and summary then say "repeated".
+- Alternative: no guard, only the rule in CLAUDE.md (easy to break by accident with one command).
+
+## 053: Test database fixtures are shared by all Python tests
+
+**Phase 3B.** The `database_url` and `connection` fixtures (028) moved from
+`ai_service/tests/conftest.py` to `conftest.py` at the repository root, because the retrieval
+evaluation tests in `eval/tests` also need the test database. Nothing else changed: the database
+is still recreated once per pytest run and tests are still skipped when Postgres is not running.

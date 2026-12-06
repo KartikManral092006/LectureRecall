@@ -1,7 +1,45 @@
 import pytest
 
-from ai_service.chunking import DEFAULT_CHUNK_CONFIG, ChunkConfig, chunk_segments
+from ai_service.chunking import (
+    DEFAULT_CHUNK_CONFIG,
+    ChunkConfig,
+    chunk_segments,
+    parse_chunk_config,
+    parse_chunk_configs,
+)
 from ai_service.transcription import TranscriptSegment
+
+
+def test_parse_chunk_config_reads_the_name_that_a_config_writes() -> None:
+    assert parse_chunk_config("45s_overlap5s") == DEFAULT_CHUNK_CONFIG
+    assert parse_chunk_config("22.5s_overlap0s") == ChunkConfig(22.5, 0.0)
+
+
+@pytest.mark.parametrize("name", ["45s", "45s_overlap5", "45 s_overlap5s", "s_overlap5s", ""])
+def test_parse_chunk_config_refuses_a_name_in_another_format(name: str) -> None:
+    with pytest.raises(ValueError, match="like 45s_overlap5s"):
+        parse_chunk_config(name)
+
+
+def test_parse_chunk_config_refuses_a_second_spelling_of_the_same_config() -> None:
+    with pytest.raises(ValueError, match="as 45s_overlap5s"):
+        parse_chunk_config("45.0s_overlap5s")
+
+
+def test_parse_chunk_config_refuses_an_overlap_as_long_as_the_target() -> None:
+    with pytest.raises(ValueError, match="overlap_seconds"):
+        parse_chunk_config("30s_overlap30s")
+
+
+def test_parse_chunk_configs_reads_a_comma_separated_list() -> None:
+    configs = parse_chunk_configs("30s_overlap5s, 60s_overlap5s,")
+
+    assert [config.name for config in configs] == ["30s_overlap5s", "60s_overlap5s"]
+
+
+def test_parse_chunk_configs_refuses_an_empty_list() -> None:
+    with pytest.raises(ValueError, match="at least one"):
+        parse_chunk_configs(" , ")
 
 
 def evenly_spaced_segments(count: int, seconds_each: float = 10.0) -> list[TranscriptSegment]:

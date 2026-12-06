@@ -67,7 +67,8 @@ npm run build
   speech.
 - Python database tests run against `lecturerecall_test` on the compose Postgres (or
   `TEST_DATABASE_URL`, whose name must end in `_test`), recreated once per pytest run from the
-  migrations. They are skipped when Postgres is not running (DECISIONS 028).
+  migrations. They are skipped when Postgres is not running (DECISIONS 028). The fixtures are in
+  the root `conftest.py`, shared by `ai_service/tests` and `eval/tests` (DECISIONS 053).
 
 ## Architecture
 
@@ -126,6 +127,7 @@ lecturerecall/
 ├── DECISIONS.md
 ├── docker-compose.yml
 ├── pyproject.toml              ruff and pytest configuration for all Python code
+├── conftest.py                 test database fixtures for all Python tests
 ├── requirements-dev.txt        host-side Python tools: runtime deps, pytest, ruff
 ├── .env.example                settings for docker compose and host-side Python
 ├── web/                        Next.js app
@@ -157,8 +159,9 @@ lecturerecall/
 ├── data/glossary/<course>.txt  one technical term per line (Phase 2A)
 ├── eval/
 │   ├── data/asr/               clips and same-named .txt references (git-ignored) + README
-│   ├── data/questions/         dev.csv and test.csv (Phase 3B)
+│   ├── data/questions/         dev.csv and test.csv (Phase 3B) + README with the format
 │   ├── asr/, retrieval/, answers/, pilot/    evaluation code (Python)
+│   ├── records.py              git state, machine, sha256 and JSON helpers for every run
 │   ├── tests/                  pytest files for the evaluation code
 │   └── results/<area>/<timestamp>/           results.json and summary.md, generated
 ├── notebooks/                  GPU notebooks: transcription batches, fine-tuning
@@ -365,6 +368,10 @@ python -m ai_service.romanize_segments
 python -m ai_service.index_lectures --course CS-OS-2026
 curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "content-type: application/json" -d '{"course_id": 4, "question": "semaphore kya hai", "mode": "hybrid_rerank"}' localhost:8010/search
 HF_HUB_DISABLE_XET=1 python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
+python -m eval.retrieval.validate --languages
+python -m eval.retrieval.build_chunks --course CS-OS-2026 --chunk-configs 30s_overlap5s,60s_overlap5s
+python -m eval.retrieval.run
+python -m eval.retrieval.final --mode <mode> --chunk-config <name>   (test set, once, chosen on dev)
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

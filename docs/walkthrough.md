@@ -354,3 +354,64 @@ browser: course page search box, question "semaphore kya hai", mode hybrid_reran
      href /lectures/12?t=<whole second>}; ai_api down or failing -> 502
 browser: results list; the timestamp link opens the lecture page at that moment (Phase 1B)
 ```
+
+## Phase 3B: retrieval evaluation
+
+### Question files and validation
+
+```
+eval/data/questions/dev.csv, test.csv      (written by the owner, split once)
+  question_id,question,course,lecture,start_seconds,end_seconds
+  q001,semaphore kya hai,CS-OS-2026,12,14:32,15:10       one row per correct range
+  q004,How does a blockchain reach consensus?,CS-OS-2026,not_covered,,
+
+python -m eval.retrieval.validate [--languages]
+  -> read both files: header, columns, ids, times (872, 14:32, 1:02:05), start < end
+       rows with the same id become one question with several ranges
+  -> SELECT courses and lectures of the course codes used
+       course exists, lecture exists, range ends within lectures.duration_seconds
+  -> no id and no question text (comparable_text) in both files, nor twice in one
+  -> print counts per file and language (detect_language), or every problem with its line
+```
+
+### Extra chunk sizes
+
+```
+python -m eval.retrieval.build_chunks --course CS-OS-2026 --chunk-configs 30s_overlap5s,60s_overlap5s
+  -> transcribed lectures of the course (lectures.asr_model IS NOT NULL)
+  -> load EMBEDDING_MODEL once
+  -> for each lecture and configuration:
+       chunk_segments(segments of lectures.asr_model, 30s_overlap5s)      the worker's code
+       encode "passage: " + chunk text
+       one transaction: replace the lecture's chunks of that configuration and their
+       embeddings; courses.index_version + 1          (lectures.status does not change)
+search in ai_api still reads only 45s_overlap5s
+```
+
+### The dev comparison
+
+```
+python -m eval.retrieval.run [--chunk-configs ...] [--modes ...]
+  -> validate both question files (as above); stop on any problem
+  -> readiness, before loading models:
+       every transcribed lecture of each course has chunks of every configuration
+       embedded with EMBEDDING_MODEL (else print the build_chunks command)
+       every correct range is in a transcribed lecture
+  -> load EMBEDDING_MODEL and RERANKER_MODEL on the host
+  -> for each chunk configuration (30, 45, 60 s) and mode (keyword, vector, hybrid,
+     hybrid_rerank):
+       one untimed search per course (builds the BM25 index)
+       for each dev question: ai_service.search.search(course, question, mode, k=10), timed
+         each hit is correct if same lecture and its time range overlaps a correct range
+         first correct rank (or none)
+       recall@1, @5, @10 and MRR over answerable questions, overall and per language
+  -> eval/results/retrieval/<UTC time>/
+       results.json   settings, versions, file sha256, scores, every hit (no text)
+       summary.md     configurations x metrics, chunk statistics, per-language tables,
+                      questions no configuration found
+       traces/        questions and retrieved chunk text, worst first (git-ignored)
+
+python -m eval.retrieval.final --mode <mode> --chunk-config <name>
+  -> refuses if a final result already exists in the output folder (--allow-repeat)
+  -> the same steps for one configuration on test.csv; summary titled FINAL TEST RESULT
+```

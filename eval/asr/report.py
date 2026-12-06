@@ -1,4 +1,3 @@
-import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -14,8 +13,8 @@ from eval.asr.metrics import (
     term_error_rate,
 )
 from eval.asr.normalization import AFTER_DESCRIPTION, BEFORE_DESCRIPTION
+from eval.records import FOLDER_TIME_FORMAT, write_json
 
-FOLDER_TIME_FORMAT = "%Y-%m-%dT%H-%M-%SZ"
 TERM_ERROR_DESCRIPTION = (
     "Share of glossary-term occurrences in the references whose words were not all matched "
     "in the word alignment, after script normalization."
@@ -247,10 +246,6 @@ def trace_document(prepared: PreparedClip, clip: ClipResult) -> dict[str, Any]:
         "transcription_after_script_normalization": clip.hypothesis_after,
         "segments": [asdict(segment) for segment in clip.segments],
     }
-
-
-def write_json(path: Path, document: dict[str, Any]) -> None:
-    path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def write_traces(run_folder: Path, run: RunInfo) -> None:

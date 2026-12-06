@@ -10,7 +10,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql://lecturerecall:lecturerecall@localhost:5442/lecturerecall_test"
 )
-MIGRATIONS_FOLDER = Path(__file__).resolve().parents[2] / "database" / "migrations"
+MIGRATIONS_FOLDER = Path(__file__).resolve().parent / "database" / "migrations"
 TEST_EMBEDDING_DIMENSIONS = "768"
 APPLICATION_TABLES = [
     "users",
