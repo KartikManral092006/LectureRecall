@@ -23,6 +23,9 @@ class TranscriptFileError(ValueError):
     pass
 
 
+JOBS_THAT_USE_SEGMENTS = ("transcribe", "chunk_and_embed")
+
+
 @dataclass(frozen=True)
 class TranscriptFile:
     course_code: str
@@ -136,17 +139,21 @@ def check_duration_matches(transcript: TranscriptFile, lecture_duration: float) 
         )
 
 
-def remove_queued_transcribe_jobs(connection: psycopg.Connection, lecture_id: int) -> int:
-    statuses = connection.execute(
-        """SELECT status FROM jobs
-            WHERE lecture_id = %s AND kind = 'transcribe' AND status IN ('queued', 'running')
+def refuse_while_segment_jobs_run(connection: psycopg.Connection, lecture_id: int) -> None:
+    waiting_jobs = connection.execute(
+        """SELECT kind, status FROM jobs
+            WHERE lecture_id = %s AND kind = ANY(%s) AND status IN ('queued', 'running')
               FOR UPDATE""",
-        [lecture_id],
+        [lecture_id, list(JOBS_THAT_USE_SEGMENTS)],
     ).fetchall()
-    if ("running",) in statuses:
-        raise TranscriptFileError(
-            "a transcribe job is running for this lecture; wait for it or stop the worker first"
-        )
+    for kind, status in waiting_jobs:
+        if status == "running":
+            raise TranscriptFileError(
+                f"a {kind} job is running for this lecture; wait for it or stop the worker first"
+            )
+
+
+def remove_queued_transcribe_jobs(connection: psycopg.Connection, lecture_id: int) -> int:
     cursor = connection.execute(
         "DELETE FROM jobs WHERE lecture_id = %s AND kind = 'transcribe' AND status = 'queued'",
         [lecture_id],
@@ -158,6 +165,7 @@ def import_transcript(connection: psycopg.Connection, transcript: TranscriptFile
     lecture_id, lecture_duration = find_lecture(connection, transcript)
     check_duration_matches(transcript, lecture_duration)
     with connection.transaction():
+        refuse_while_segment_jobs_run(connection, lecture_id)
         removed_jobs = remove_queued_transcribe_jobs(connection, lecture_id)
         delete_segments(connection, lecture_id, transcript.asr_model)
         insert_segments(connection, lecture_id, transcript.asr_model, transcript.segments, 0)

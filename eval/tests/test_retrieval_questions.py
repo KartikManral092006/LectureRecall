@@ -12,6 +12,7 @@ from eval.retrieval.questions import (
     read_question_set,
 )
 from eval.retrieval.validate import (
+    ValidatedQuestions,
     catalog_problems,
     shared_question_problems,
     validate_question_sets,
@@ -249,3 +250,18 @@ def test_validate_question_sets_reports_the_problems_of_both_files_together(
         "dev.csv line 2 (q1): course CS-OS has no lecture 2",
         "q1 is in both dev.csv and test.csv",
     ]
+
+
+def test_transcript_models_counts_models_and_skips_lectures_without_a_transcript() -> None:
+    assert CATALOG["CS-OS"].transcript_models == {"small": 1}
+
+
+def test_question_set_named_returns_dev_or_test_and_refuses_any_other_name(tmp_path: Path) -> None:
+    dev = read_question_set(write_csv(tmp_path / "dev.csv", ["q1,a,CS-OS,1,0,30"]), "dev")[0]
+    test = read_question_set(write_csv(tmp_path / "test.csv", ["t1,b,CS-OS,1,0,30"]), "test")[0]
+    validated = ValidatedQuestions(dev=dev, test=test, catalog=CATALOG)
+
+    assert validated.question_set_named("dev") is dev
+    assert validated.question_set_named("test") is test
+    with pytest.raises(ValueError, match="Unknown question set 'Dev'"):
+        validated.question_set_named("Dev")

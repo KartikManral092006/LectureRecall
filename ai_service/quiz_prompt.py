@@ -2,7 +2,7 @@ import html
 from collections import Counter
 from dataclasses import dataclass, field
 
-from ai_service.answer_prompt import excerpt_block
+from ai_service.answer_prompt import numbered_excerpts
 from ai_service.json_reply import ReplyFormatError, is_whole_number, read_json_object
 from ai_service.search import ChunkDetails
 from ai_service.search_text import plain_text
@@ -59,16 +59,14 @@ class QuizDraft:
 
 
 @dataclass
-class QuizCheck:
+class CollectedQuestions:
     drafts: list[QuizDraft] = field(default_factory=list)
     dropped: Counter[str] = field(default_factory=Counter)
 
 
 def quiz_user_prompt(chunks: list[ChunkDetails], question_count: int) -> str:
     first = chunks[0]
-    excerpts = "\n\n".join(
-        excerpt_block(number, chunk) for number, chunk in enumerate(chunks, start=1)
-    )
+    excerpts = numbered_excerpts(chunks)
     title = html.escape(first.lecture_title, quote=False)
     return (
         f"Lecture {first.lecture_number}: {title}.\n\n"
@@ -121,12 +119,14 @@ def explanation_of(item: dict[str, object]) -> str | None:
     return explanation
 
 
-def question_problem(item: object, chunks: list[ChunkDetails]) -> str | None:
+def parse_question(item: object, chunks: list[ChunkDetails]) -> QuizDraft | str:
     if not isinstance(item, dict):
         return "not an object"
-    if short_text(item.get("question"), MAX_QUESTION_LENGTH) is None:
+    question = short_text(item.get("question"), MAX_QUESTION_LENGTH)
+    if question is None:
         return "no question text"
-    if cited_chunk(item, chunks) is None:
+    chunk = cited_chunk(item, chunks)
+    if chunk is None:
         return "cited excerpt does not exist"
     options = option_texts_and_flags(item.get("options"))
     if options is None:
@@ -136,20 +136,10 @@ def question_problem(item: object, chunks: list[ChunkDetails]) -> str | None:
         return "not exactly one correct option"
     if has_duplicates(texts):
         return "duplicate options"
-    if explanation_of(item) is None:
+    explanation = explanation_of(item)
+    if explanation is None:
         return "explanation missing, too long or not one line"
-    return None
-
-
-def quiz_draft(item: dict[str, object], chunks: list[ChunkDetails]) -> QuizDraft:
-    texts, flags = option_texts_and_flags(item["options"])
-    return QuizDraft(
-        question=short_text(item["question"], MAX_QUESTION_LENGTH),
-        options=tuple(texts),
-        correct_option=flags.index(True),
-        explanation=explanation_of(item),
-        chunk=cited_chunk(item, chunks),
-    )
+    return QuizDraft(question, tuple(texts), flags.index(True), explanation, chunk)
 
 
 def questions_of(text: str) -> list[object]:
@@ -163,16 +153,18 @@ def questions_of(text: str) -> list[object]:
     return questions
 
 
-def is_repeated_question(check: QuizCheck, question: str) -> bool:
-    return plain_text(question) in {plain_text(draft.question) for draft in check.drafts}
+def is_repeated_question(collected: CollectedQuestions, question: str) -> bool:
+    return plain_text(question) in {plain_text(draft.question) for draft in collected.drafts}
 
 
-def add_checked_questions(check: QuizCheck, text: str, chunks: list[ChunkDetails]) -> None:
+def add_checked_questions(
+    collected: CollectedQuestions, text: str, chunks: list[ChunkDetails]
+) -> None:
     for item in questions_of(text):
-        problem = question_problem(item, chunks)
-        if problem is None and is_repeated_question(check, item["question"]):
-            problem = "same question as an earlier one"
-        if problem is not None:
-            check.dropped[problem] += 1
+        parsed = parse_question(item, chunks)
+        if isinstance(parsed, QuizDraft) and is_repeated_question(collected, parsed.question):
+            parsed = "same question as an earlier one"
+        if isinstance(parsed, str):
+            collected.dropped[parsed] += 1
         else:
-            check.drafts.append(quiz_draft(item, chunks))
+            collected.drafts.append(parsed)

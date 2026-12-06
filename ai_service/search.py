@@ -89,13 +89,13 @@ def reciprocal_rank_fusion(rankings: list[list[int]], k: int = RRF_K) -> list[Ra
     return [RankedChunk(chunk_id, score) for chunk_id, score in ordered]
 
 
-def scores_for(ranking: Ranking, chunk_id: int) -> ChunkScores:
+def scores_entry_for(ranking: Ranking, chunk_id: int) -> ChunkScores:
     if chunk_id not in ranking.scores:
         ranking.scores[chunk_id] = ChunkScores()
     return ranking.scores[chunk_id]
 
 
-def vector_ranking(
+def nearest_chunks_by_vector(
     connection: psycopg.Connection, tools: SearchTools, query: SearchQuery, limit: int
 ) -> list[RankedChunk]:
     query_vector = embed_query(tools.embedding_model, query.question)
@@ -119,17 +119,17 @@ def rank_by_keywords(
     ranked = index.rank(query.question, limit)
     ranking = Ranking([item.chunk_id for item in ranked])
     for item in ranked:
-        scores_for(ranking, item.chunk_id).keyword = item.score
+        scores_entry_for(ranking, item.chunk_id).keyword = item.score
     return ranking
 
 
 def rank_by_vector(
     connection: psycopg.Connection, tools: SearchTools, query: SearchQuery, limit: int
 ) -> Ranking:
-    ranked = vector_ranking(connection, tools, query, limit)
+    ranked = nearest_chunks_by_vector(connection, tools, query, limit)
     ranking = Ranking([item.chunk_id for item in ranked])
     for item in ranked:
-        scores_for(ranking, item.chunk_id).vector = item.score
+        scores_entry_for(ranking, item.chunk_id).vector = item.score
     return ranking
 
 
@@ -141,7 +141,7 @@ def rank_hybrid(
     fused = reciprocal_rank_fusion([keyword.chunk_ids, vector.chunk_ids])[:limit]
     ranking = Ranking([item.chunk_id for item in fused])
     for item in fused:
-        scores = scores_for(ranking, item.chunk_id)
+        scores = scores_entry_for(ranking, item.chunk_id)
         scores.keyword = keyword.scores.get(item.chunk_id, ChunkScores()).keyword
         scores.vector = vector.scores.get(item.chunk_id, ChunkScores()).vector
         scores.fused = item.score
@@ -159,7 +159,7 @@ def rank_hybrid_reranked(
     texts = [details[chunk_id].text for chunk_id in candidates]
     rerank_scores = tools.reranker.score(query.question, texts)
     for chunk_id, score in zip(candidates, rerank_scores, strict=True):
-        scores_for(hybrid, chunk_id).rerank = float(score)
+        scores_entry_for(hybrid, chunk_id).rerank = float(score)
     hybrid_position = {chunk_id: position for position, chunk_id in enumerate(candidates)}
     reranked = sorted(
         candidates,

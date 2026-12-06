@@ -10,6 +10,7 @@ from ai_service.tests.fakes import FakeRawSegment, FakeTokenizer, write_silent_w
 from ai_service.transcription import SAMPLE_RATE
 from eval.asr.clips import EvaluationDataError
 from eval.asr.run import EvaluationTools, main, parse_arguments, run_evaluation
+from eval.readme_results import transcription_lines
 
 TRANSCRIPTS_BY_CLIP_SECONDS = {
     2: "Semaphore एक counter है।",
@@ -90,6 +91,9 @@ def test_evaluation_runs_every_model_with_and_without_the_glossary_on_the_same_c
     for config in results["configurations"]:
         assert [clip["id"] for clip in config["clips"]] == ["clip-a", "clip-b"]
     assert results["data"]["audio_seconds"] == 5.0
+    readme_table = "\n".join(transcription_lines(run_folder.parent))
+    assert "2 hand-transcribed clips" in readme_table
+    assert "| fake-base | no |" in readme_table
 
 
 def test_evaluation_gives_the_glossary_prompt_only_to_glossary_configurations(

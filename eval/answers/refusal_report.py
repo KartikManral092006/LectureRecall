@@ -8,10 +8,8 @@ from eval.answers.thresholds import (
     SUGGESTION_RULE,
     ScoredQuestion,
     ThresholdRow,
-    suggested_row,
-    threshold_row,
-    threshold_rows,
 )
+from eval.formatting import code_version_line
 from eval.records import FOLDER_TIME_FORMAT, file_sha256, write_json
 from eval.retrieval.database import CourseLectures
 from eval.retrieval.experiment import QuestionResult, SearchConfiguration
@@ -36,18 +34,9 @@ class RefusalRun:
     current_threshold: float
     results: tuple[QuestionResult, ...]
     scored: list[ScoredQuestion]
-
-    @property
-    def rows(self) -> list[ThresholdRow]:
-        return threshold_rows(self.scored)
-
-    @property
-    def suggestion(self) -> ThresholdRow:
-        return suggested_row(self.rows)
-
-    @property
-    def current(self) -> ThresholdRow:
-        return threshold_row(self.scored, self.current_threshold)
+    rows: list[ThresholdRow]
+    suggestion: ThresholdRow
+    current: ThresholdRow
 
     @property
     def score_name(self) -> str:
@@ -70,7 +59,7 @@ def row_document(row: ThresholdRow) -> dict[str, Any]:
         "answerable": row.answerable_count,
         "correct_refusal_rate": round(row.correct_refusal_rate, 4),
         "wrongly_refused_rate": round(row.wrong_refusal_rate, 4),
-        "balance": round(row.balance, 4),
+        "youden_j": round(row.youden_j, 4),
     }
 
 
@@ -124,7 +113,7 @@ def row_cells(row: ThresholdRow) -> str:
     return (
         f"{row.threshold:.{THRESHOLD_DIGITS}f} | "
         f"{count_cell(row.correct_refusals, row.not_covered_count)} | "
-        f"{count_cell(row.wrong_refusals, row.answerable_count)} | {row.balance:.3f}"
+        f"{count_cell(row.wrong_refusals, row.answerable_count)} | {row.youden_j:.3f}"
     )
 
 
@@ -149,8 +138,7 @@ def data_lines(run: RefusalRun) -> list[str]:
         "(`AnswerConfig` in `ai_service/answers.py`).",
         f"- Models: embedding `{run.embedding_model}`, reranker `{run.reranker_model}`.",
         f"- Command: `{run.command}`",
-        f"- Code: commit {run.git.get('commit')}"
-        + (" with uncommitted changes" if run.git.get("uncommitted_changes") else ""),
+        code_version_line(run.git),
         "",
     ]
 

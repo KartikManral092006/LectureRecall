@@ -13,7 +13,7 @@ from ai_service.chunking import DEFAULT_CHUNK_CONFIG
 from ai_service.refusal import best_score
 from ai_service.settings import SettingsError
 from eval.answers.refusal_report import RefusalRun, write_refusal_run
-from eval.answers.thresholds import ScoredQuestion
+from eval.answers.thresholds import ScoredQuestion, suggested_row, threshold_row, threshold_rows
 from eval.records import git_state, print_progress
 from eval.retrieval.experiment import QuestionResult, SearchConfiguration, run_configuration
 from eval.retrieval.questions import QuestionSet, RetrievalDataError
@@ -81,6 +81,8 @@ def tune_refusal(
     result = run_configuration(
         connection, models, configuration, dev.questions, course_ids, tools.report_progress
     )
+    scored = [scored_question(question, configuration.mode) for question in result.questions]
+    rows = threshold_rows(scored)
     run = RefusalRun(
         created_at=created_at,
         command=request.command,
@@ -93,7 +95,10 @@ def tune_refusal(
         configuration=configuration,
         current_threshold=request.config.refusal_threshold,
         results=result.questions,
-        scored=[scored_question(question, configuration.mode) for question in result.questions],
+        scored=scored,
+        rows=rows,
+        suggestion=suggested_row(rows),
+        current=threshold_row(scored, request.config.refusal_threshold),
     )
     return write_refusal_run(request.output_folder, run)
 

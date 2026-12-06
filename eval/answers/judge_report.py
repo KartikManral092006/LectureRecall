@@ -23,6 +23,7 @@ from eval.answers.judge import (
     JudgeResult,
 )
 from eval.answers.labels import LabeledAnswer, case_lines
+from eval.formatting import code_version_line
 from eval.records import FOLDER_TIME_FORMAT, file_sha256, write_json
 from eval.retrieval.report import percent
 
@@ -236,8 +237,7 @@ def header_lines(run: ValidationRun) -> list[str]:
         f"- LLM calls in this run: provider calls {run.calls.provider_calls}, replies from "
         f"eval/cache/ {run.calls.cached_replies}.",
         f"- Command: `{run.command}`",
-        f"- Code: commit {run.git.get('commit')}"
-        + (" with uncommitted changes" if run.git.get("uncommitted_changes") else ""),
+        code_version_line(run.git),
         "",
     ]
 

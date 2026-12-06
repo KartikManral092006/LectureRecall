@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from eval.formatting import code_version_line
 from eval.records import FOLDER_TIME_FORMAT, write_json
 from eval.retrieval.database import CourseLectures
 from eval.retrieval.experiment import ConfigurationResult
@@ -320,8 +321,7 @@ def data_lines(comparison: Comparison) -> list[str]:
         f"- Machine: {comparison.environment['platform']}, "
         f"{comparison.environment['cpu_count']} CPUs.",
         f"- Command: `{comparison.command}`",
-        f"- Code: commit {comparison.git.get('commit')}"
-        + (" with uncommitted changes" if comparison.git.get("uncommitted_changes") else ""),
+        code_version_line(comparison.git),
         "",
     ]
 
@@ -331,18 +331,19 @@ def one_question_points(comparison: Comparison) -> str:
     return "n/a" if count == 0 else f"{100 / count:.1f}"
 
 
-def summary_markdown(comparison: Comparison) -> str:
-    created = comparison.created_at.strftime("%Y-%m-%d %H:%M")
-    lines = [
-        f"# Base and fine-tuned embedding models on the dev set, {created} UTC",
-        "",
-        *data_lines(comparison),
+def results_lines(comparison: Comparison) -> list[str]:
+    return [
         "## Results",
         "",
         *results_table(comparison),
         "",
         "Mean search time is per question, after one untimed search per course and mode.",
         "",
+    ]
+
+
+def difference_lines(comparison: Comparison) -> list[str]:
+    return [
         "## Fine-tuned minus base",
         "",
         *difference_table(comparison),
@@ -351,6 +352,30 @@ def summary_markdown(comparison: Comparison) -> str:
         f"{one_question_points(comparison)} points. better, same and worse count answerable "
         "questions by the rank of their first correct chunk.",
         "",
+    ]
+
+
+def definition_lines() -> list[str]:
+    return [
+        "## Definitions",
+        "",
+        f"- {CORRECT_CHUNK_RULE}",
+        f"- {RECALL_RULE}",
+        f"- {MRR_RULE}",
+        f"- {RANK_CHANGE_RULE}",
+        f"- Language: {LANGUAGE_RULE}",
+        "",
+    ]
+
+
+def summary_markdown(comparison: Comparison) -> str:
+    created = comparison.created_at.strftime("%Y-%m-%d %H:%M")
+    lines = [
+        f"# Base and fine-tuned embedding models on the dev set, {created} UTC",
+        "",
+        *data_lines(comparison),
+        *results_lines(comparison),
+        *difference_lines(comparison),
         "## By language",
         "",
     ]
@@ -360,14 +385,7 @@ def summary_markdown(comparison: Comparison) -> str:
         "## Questions whose rank changed",
         "",
         *changed_question_lines(comparison),
-        "## Definitions",
-        "",
-        f"- {CORRECT_CHUNK_RULE}",
-        f"- {RECALL_RULE}",
-        f"- {MRR_RULE}",
-        f"- {RANK_CHANGE_RULE}",
-        f"- Language: {LANGUAGE_RULE}",
-        "",
+        *definition_lines(),
         "The questions and the retrieved chunk text for each model and mode, worst questions "
         "first, are in `traces/`, which is not committed.",
         "",

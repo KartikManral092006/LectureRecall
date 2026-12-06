@@ -3,9 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-const FAILED_MESSAGE = "The change was not saved. Please try again.";
-
-async function sendReviewRequest(url, method, body) {
+async function sendJson(url, method, body, failureMessage) {
   try {
     const response = await fetch(url, {
       method,
@@ -16,20 +14,20 @@ async function sendReviewRequest(url, method, body) {
       return "";
     }
     const data = await response.json().catch(() => ({}));
-    return data.error ?? FAILED_MESSAGE;
+    return data.error ?? failureMessage;
   } catch {
-    return FAILED_MESSAGE;
+    return failureMessage;
   }
 }
 
-export default function useReviewAction() {
+export default function useJsonAction(failureMessage) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function run(url, method, body) {
     setBusy(true);
-    const message = await sendReviewRequest(url, method, body);
+    const message = await sendJson(url, method, body, failureMessage);
     setBusy(false);
     setError(message);
     if (message === "") {

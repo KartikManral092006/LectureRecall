@@ -49,9 +49,9 @@ class FakeLectureDatabase {
   }
 }
 
-async function makeWorkspace(t, videoFileName = "lecture.mp4") {
+async function makeWorkspace(testContext, videoFileName = "lecture.mp4") {
   const workspace = await mkdtemp(path.join(os.tmpdir(), "lecturerecall-import-"));
-  t.after(() => rm(workspace, { recursive: true, force: true }));
+  testContext.after(() => rm(workspace, { recursive: true, force: true }));
   const sourcePath = path.join(workspace, videoFileName);
   await writeFile(sourcePath, "pretend this is a video");
   return { sourcePath, storageRoot: path.join(workspace, "storage") };
@@ -91,8 +91,8 @@ async function storedFiles(storageRoot) {
   }
 }
 
-test("importLecture copies the video into the lecture folder when everything is valid", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture copies the video into the lecture folder when everything is valid", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const database = new FakeLectureDatabase();
 
   const lecture = await importLecture(database, importOptions(workspace, fakeProbe()));
@@ -107,8 +107,8 @@ test("importLecture copies the video into the lecture folder when everything is 
   assert.deepEqual(partialFiles, []);
 });
 
-test("importLecture saves the lecture and an extract_audio job in one transaction", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture saves the lecture and an extract_audio job in one transaction when the import is valid", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const database = new FakeLectureDatabase();
 
   const lecture = await importLecture(database, importOptions(workspace, fakeProbe()));
@@ -135,8 +135,8 @@ test("importLecture saves the lecture and an extract_audio job in one transactio
   ]);
 });
 
-test("importLecture refuses a lecture number that is taken before copying anything", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture refuses before copying anything when the lecture number is taken", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const database = new FakeLectureDatabase({
     lectures: [{ id: 40, courseId: 7, number: 12, title: "Old" }],
   });
@@ -148,8 +148,8 @@ test("importLecture refuses a lecture number that is taken before copying anythi
   assert.deepEqual(await storedFiles(workspace.storageRoot), []);
 });
 
-test("importLecture removes the copied video when saving to the database fails", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture removes the copied video when saving to the database fails", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const database = new FakeLectureDatabase({ failOn: "INSERT INTO jobs" });
 
   await assert.rejects(
@@ -161,8 +161,8 @@ test("importLecture removes the copied video when saving to the database fails",
   await assert.rejects(readFile(videoFile), { code: "ENOENT" });
 });
 
-test("importLecture refuses a course that does not exist", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture refuses when the course does not exist", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const database = new FakeLectureDatabase({ courses: [] });
 
   await assert.rejects(
@@ -171,8 +171,8 @@ test("importLecture refuses a course that does not exist", async (t) => {
   );
 });
 
-test("importLecture refuses a missing file without running ffprobe", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture refuses without running ffprobe when the file is missing", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const probe = fakeProbe();
   const missingFile = path.join(path.dirname(workspace.sourcePath), "missing.mp4");
 
@@ -186,8 +186,8 @@ test("importLecture refuses a missing file without running ffprobe", async (t) =
   assert.deepEqual(probe.probedFiles, []);
 });
 
-test("importLecture refuses a video without an audio track", async (t) => {
-  const workspace = await makeWorkspace(t);
+test("importLecture refuses when the video has no audio track", async (testContext) => {
+  const workspace = await makeWorkspace(testContext);
   const probe = fakeProbe({ ...goodVideoDetails, audioCodec: null });
 
   await assert.rejects(
@@ -197,8 +197,8 @@ test("importLecture refuses a video without an audio track", async (t) => {
   assert.deepEqual(await storedFiles(workspace.storageRoot), []);
 });
 
-test("importLecture refuses formats browsers cannot play directly", async (t) => {
-  const workspace = await makeWorkspace(t, "lecture.mkv");
+test("importLecture refuses when browsers cannot play the format directly", async (testContext) => {
+  const workspace = await makeWorkspace(testContext, "lecture.mkv");
 
   await assert.rejects(
     importLecture(new FakeLectureDatabase(), importOptions(workspace, fakeProbe())),

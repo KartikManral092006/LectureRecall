@@ -6,6 +6,8 @@ export const NOT_A_MEMBER_MESSAGE =
   "You are not a member of this course. Ask your teacher to add the email you signed in with.";
 export const LECTURE_NOT_AVAILABLE_MESSAGE =
   "This lecture does not exist, or you are not a member of its course.";
+export const REVIEW_NOT_AVAILABLE_MESSAGE =
+  "This lecture does not exist, or you are not a teacher of its course.";
 
 export function canViewCourse(membership) {
   return membership !== null && COURSE_ROLES.includes(membership.role);

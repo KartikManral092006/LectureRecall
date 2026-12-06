@@ -29,6 +29,7 @@ from ai_service.training.training_set import (
     TRAINING_COLUMNS,
     TrainingDataError,
     TrainingSplit,
+    check_one_chunk_config,
     eval_questions_from,
     pairs_from_records,
     part_document,
@@ -216,6 +217,7 @@ def build_training_set(request: BuildRequest, model: EmbeddingModel) -> BuildRes
     created_at = datetime.now(UTC)
     generated_path = request.course_folder / GENERATED_FILE_NAME
     records = read_generated_records(generated_path)
+    check_one_chunk_config(records)
     pairs = pairs_from_records(records)
     if not pairs:
         raise TrainingDataError(f"{generated_path} has no questions yet.")
@@ -270,14 +272,14 @@ def report_lines(build: BuildResult, config: LeakageConfig) -> list[str]:
     return lines
 
 
-def fraction(text: str) -> float:
+def share_above_zero_up_to_one(text: str) -> float:
     value = float(text)
     if not 0 < value <= 1:
         raise argparse.ArgumentTypeError(f"{text} is not a number above 0 and at most 1")
     return value
 
 
-def validation_share(text: str) -> float:
+def share_below_half(text: str) -> float:
     value = float(text)
     if not 0 < value < 0.5:
         raise argparse.ArgumentTypeError(f"{text} is not a share above 0 and below 0.5")
@@ -293,13 +295,17 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--course", required=True, help="course code, for example CS-OS-2026")
     parser.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS_FOLDER)
     parser.add_argument(
-        "--similarity-threshold", type=fraction, default=LeakageConfig.similarity_threshold
+        "--similarity-threshold",
+        type=share_above_zero_up_to_one,
+        default=LeakageConfig.similarity_threshold,
     )
     parser.add_argument(
-        "--near-duplicate-ratio", type=fraction, default=LeakageConfig.near_duplicate_ratio
+        "--near-duplicate-ratio",
+        type=share_above_zero_up_to_one,
+        default=LeakageConfig.near_duplicate_ratio,
     )
     parser.add_argument(
-        "--validation-share", type=validation_share, default=DEFAULT_VALIDATION_SHARE
+        "--validation-share", type=share_below_half, default=DEFAULT_VALIDATION_SHARE
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--training-folder", type=Path, default=DEFAULT_TRAINING_FOLDER)

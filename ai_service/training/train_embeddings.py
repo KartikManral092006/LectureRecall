@@ -260,6 +260,13 @@ def train_and_save(settings: TrainingSettings, files: TrainingFiles) -> Path:
     return output_folder
 
 
+def warmup_share(text: str) -> float:
+    value = float(text)
+    if not 0 <= value < 1:
+        raise argparse.ArgumentTypeError(f"{text} is not a share of at least 0 and below 1")
+    return value
+
+
 def parse_arguments(arguments: list[str] | None) -> argparse.Namespace:
     defaults = TrainingSettings()
     parser = argparse.ArgumentParser(
@@ -280,7 +287,7 @@ def parse_arguments(arguments: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=defaults.epochs)
     parser.add_argument("--batch-size", type=int, default=defaults.batch_size)
     parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate)
-    parser.add_argument("--warmup-share", type=float, default=defaults.warmup_share)
+    parser.add_argument("--warmup-share", type=warmup_share, default=defaults.warmup_share)
     parser.add_argument("--seed", type=int, default=defaults.seed)
     return parser.parse_args(arguments)
 

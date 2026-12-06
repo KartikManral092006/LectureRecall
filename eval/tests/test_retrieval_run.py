@@ -18,6 +18,7 @@ from ai_service.tests.fakes import (
 )
 from ai_service.transcript_store import insert_segments
 from ai_service.transcription import TranscriptSegment
+from eval.readme_results import retrieval_lines
 from eval.retrieval.build_chunks import build_course_chunks
 from eval.retrieval.experiment import SearchConfiguration, SearchModels
 from eval.retrieval.final import earlier_final_runs
@@ -293,6 +294,8 @@ def test_final_run_scores_one_configuration_on_the_test_set_and_says_so(
     assert [question["id"] for question in results["configurations"][0]["questions"]] == ["t1"]
     assert summary.startswith("# FINAL TEST RESULT: retrieval on the test set")
     assert "**This is the final test result** for 20s_overlap0s, hybrid" in summary
+    readme_table = retrieval_lines(run_folder.parent)
+    assert "| 20s_overlap0s | hybrid | all languages | 1 |" in "\n".join(readme_table)
 
 
 def test_final_command_refuses_to_run_the_test_set_a_second_time(

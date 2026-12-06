@@ -16,12 +16,16 @@
 .resultHeading {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-small);
   margin: 0;
 }
 
 .time {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

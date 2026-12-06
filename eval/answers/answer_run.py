@@ -4,7 +4,13 @@ from dataclasses import dataclass
 
 import psycopg
 
-from ai_service.answers import AnswerConfig, Outcome, generate_outcome, is_refused, prompt_chunks
+from ai_service.answers import (
+    AnswerConfig,
+    AnswerOutcome,
+    generate_outcome,
+    is_refused,
+    prompt_chunks,
+)
 from ai_service.llm import LLMClient, LLMUnavailableError
 from ai_service.search import ChunkDetails, SearchHit, SearchQuery, SearchTools, search
 from ai_service.settings import LLMSettings
@@ -47,7 +53,7 @@ class EvaluatedAnswer:
     retrieved: tuple[RetrievedChunk, ...]
     first_correct_rank: int | None
     prompt_chunks: tuple[ChunkDetails, ...]
-    outcome: Outcome
+    outcome: AnswerOutcome
     search_milliseconds: float
     llm_milliseconds: float
 
@@ -70,9 +76,11 @@ def search_for_answer(
     return hits, 1000 * (time.perf_counter() - started)
 
 
-def evaluated_outcome(tools: AnsweringTools, question: str, shown: list[SearchHit]) -> Outcome:
+def evaluated_outcome(
+    tools: AnsweringTools, question: str, shown: list[SearchHit]
+) -> AnswerOutcome:
     if is_refused(shown, tools.config):
-        return Outcome("not_covered", "below_refusal_threshold")
+        return AnswerOutcome("not_covered", "below_refusal_threshold")
     outcome = generate_outcome(tools.llm, tools.llm_settings, tools.config, question, shown)
     if outcome.status_reason == "llm_unavailable":
         raise LLMUnavailableError(tools.llm.last_error or "the LLM was unavailable")

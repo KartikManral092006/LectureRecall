@@ -76,10 +76,25 @@ def pairs_from_records(records: list[dict[str, Any]]) -> list[SyntheticPair]:
     return [pair for record in records for pair in pairs_from_record(record)]
 
 
+def read_call_records(path: Path) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            calls.append(json.loads(line))
+        except ValueError as error:
+            raise TrainingDataError(
+                f"{path} line {line_number} is not valid JSON, probably cut off when the "
+                "command was stopped. Remove that line and run again."
+            ) from error
+    return calls
+
+
 def read_call_totals(path: Path) -> CallTotals:
     if not path.is_file():
         return CallTotals(0, 0, 0, 0, Decimal(0))
-    calls = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    calls = read_call_records(path)
     return CallTotals(
         calls=len(calls),
         failed_calls=len([call for call in calls if call["error"] is not None]),
@@ -104,7 +119,30 @@ def validation_chunk_ids(chunk_ids: list[int], validation_share: float, seed: in
     return set(shuffled[:count])
 
 
+def check_one_chunk_id_per_passage(pairs: list[SyntheticPair]) -> None:
+    chunk_ids_by_passage: dict[str, set[int]] = {}
+    for pair in pairs:
+        chunk_ids_by_passage.setdefault(pair.passage, set()).add(pair.chunk_id)
+    for chunk_ids in chunk_ids_by_passage.values():
+        if len(chunk_ids) > 1:
+            raise TrainingDataError(
+                f"The same passage was generated for chunks {sorted(chunk_ids)}, probably before "
+                "and after a re-index. Remove the older records from generated.jsonl so the "
+                "passage cannot land in both training and validation."
+            )
+
+
+def check_one_chunk_config(records: list[dict[str, Any]]) -> None:
+    chunk_configs = sorted({record["chunk_config"] for record in records})
+    if len(chunk_configs) > 1:
+        raise TrainingDataError(
+            f"generated.jsonl mixes chunk configs {chunk_configs}. Overlapping passages from two "
+            "configs could land in both training and validation: keep one config."
+        )
+
+
 def split_by_chunk(pairs: list[SyntheticPair], validation_share: float, seed: int) -> TrainingSplit:
+    check_one_chunk_id_per_passage(pairs)
     chunk_ids = sorted({pair.chunk_id for pair in pairs})
     if len(chunk_ids) <= MINIMUM_VALIDATION_CHUNKS:
         raise TrainingDataError(

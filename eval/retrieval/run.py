@@ -12,9 +12,11 @@ from typing import Any
 import psycopg
 
 from ai_service.chunking import ChunkConfig, parse_chunk_configs
-from ai_service.embeddings import check_dimensions
 from ai_service.search import SEARCH_MODES
-from ai_service.search_models import load_embedding_model, load_reranker
+from ai_service.search_models import (
+    load_checked_embedding_model,
+    load_reranker,
+)
 from ai_service.settings import (
     EmbeddingSettings,
     SettingsError,
@@ -69,10 +71,15 @@ def read_evaluation_settings(environment: Mapping[str, str]) -> EvaluationSettin
     )
 
 
-def search_configurations(chunk_configs: str, modes: str) -> list[SearchConfiguration]:
-    mode_names = [mode.strip() for mode in modes.split(",") if mode.strip()]
-    if not mode_names or any(mode not in SEARCH_MODES for mode in mode_names):
+def parse_modes(modes: str) -> list[str]:
+    names = [mode.strip() for mode in modes.split(",") if mode.strip()]
+    if not names or any(name not in SEARCH_MODES for name in names):
         raise ValueError(f"--modes must list some of: {', '.join(SEARCH_MODES)}")
+    return names
+
+
+def search_configurations(chunk_configs: str, modes: str) -> list[SearchConfiguration]:
+    mode_names = parse_modes(modes)
     return [
         SearchConfiguration(chunk_config, mode)
         for chunk_config in parse_chunk_configs(chunk_configs)
@@ -110,7 +117,7 @@ def run_evaluation(
 ) -> Path:
     created_at = datetime.now(UTC)
     validated = validate_question_sets(connection, request.questions_folder)
-    question_set = validated.dev if request.question_set_name == "dev" else validated.test
+    question_set = validated.question_set_named(request.question_set_name)
     questions = question_set.questions
     problems = readiness_problems(
         connection,
@@ -147,9 +154,10 @@ def run_evaluation(
 def model_loader(settings: EvaluationSettings) -> Callable[[], SearchModels]:
     def load_models() -> SearchModels:
         print_progress(f"loading {settings.embedding.model} and {settings.reranker_model}")
-        embedding_model = load_embedding_model(settings.embedding.model)
         try:
-            check_dimensions(embedding_model, settings.embedding.dimensions)
+            embedding_model = load_checked_embedding_model(
+                settings.embedding.model, settings.embedding.dimensions
+            )
         except ValueError as error:
             raise RetrievalDataError([str(error)]) from error
         return SearchModels(embedding_model, load_reranker(settings.reranker_model))

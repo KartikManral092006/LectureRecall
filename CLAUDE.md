@@ -67,8 +67,9 @@ npm run build
   speech.
 - Python database tests run against `lecturerecall_test` on the compose Postgres (or
   `TEST_DATABASE_URL`, whose name must end in `_test`), recreated once per pytest run from the
-  migrations. They are skipped when Postgres is not running (DECISIONS 028). The fixtures are in
-  the root `conftest.py`, shared by `ai_service/tests` and `eval/tests` (DECISIONS 053).
+  migrations. They are skipped when Postgres is not running (DECISIONS 028), and fail instead
+  when `REQUIRE_TEST_DATABASE=1`, as in CI (DECISIONS 091). The fixtures are in the root
+  `conftest.py`, shared by `ai_service/tests` and `eval/tests` (DECISIONS 053).
 
 ## Architecture
 
@@ -131,11 +132,14 @@ lecturerecall/
 ├── conftest.py                 test database fixtures for all Python tests
 ├── requirements-dev.txt        host-side Python tools: runtime deps, pytest, ruff
 ├── .env.example                settings for docker compose and host-side Python
+├── .github/workflows/ci.yml    web and AI service checks on every push (DECISIONS 091)
 ├── web/                        Next.js app
 │   ├── app/                    pages, layouts, route handlers
 │   ├── components/             shared React components and ui.module.css
-│   ├── lib/                    server-side modules (database, auth, access, migrations)
-│   ├── scripts/                command-line scripts run with npm run
+│   ├── app/privacy/            the public privacy page (DECISIONS 089)
+│   ├── lib/                    server-side modules (database, auth, access, migrations,
+│   │                           study-review-updates/-store, user-deletion)
+│   ├── scripts/                command-line scripts run with npm run (delete-user: 089)
 │   ├── tests/                  node --test files: *.test.js
 │   └── .env.example
 ├── ai_service/                 Python package: ai_api, ai_worker, pipeline, training
@@ -180,9 +184,13 @@ lecturerecall/
 │   ├── data/labels/            dev-answers.csv labeled by the owner (Phase 6) + README;
 │   │                           its -excerpts.md (lecture text) is git-ignored
 │   ├── asr/, retrieval/, answers/, pilot/    evaluation code (Python)
+│   ├── pilot/                  usage, usage_metrics, usage_report: the weekly pilot
+│   │                           report (DECISIONS 090)
 │   ├── answers/                run (dev answers, labeling sheet), judge, agreement,
 │   │                           validate_judge, llm_cache (DECISIONS 070 to 076)
 │   ├── final.py                python -m eval.final, the final test result (DECISIONS 077)
+│   ├── readme_results.py       writes and checks README.md's results section (092)
+│   ├── formatting.py           percent and code-version lines shared by the reports
 │   ├── cache/                  LLM replies keyed by request hash (git-ignored, DECISIONS 076)
 │   ├── records.py              git state, machine, sha256 and JSON helpers for every run
 │   ├── tests/                  pytest files for the evaluation code
@@ -194,6 +202,7 @@ lecturerecall/
 │                                                 audio.wav next to it (Phase 2A)
 └── docs/
     ├── walkthrough.md
+    ├── operations.md           running every part, the evaluations and the checks
     ├── permissions.md          who allowed which recordings to be used, and conditions
     └── failure-analysis.md     written by the owner, not by Claude
 ```
@@ -226,8 +235,9 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 
 `web/.env.local` (copied from `web/.env.example`) holds `DATABASE_URL`, `STORAGE_ROOT`,
 `AI_API_URL`, `INTERNAL_API_TOKEN` (must equal the root one), `EMBEDDING_DIMENSIONS` (must
-equal the root one), `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (at least 32 characters) and
-`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Settings are validated when first used
+equal the root one), `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (at least 32 characters),
+`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, and the optional `PRIVACY_CONTACT_EMAIL`
+shown on the privacy page (DECISIONS 089). Settings are validated when first used
 (`ai_service/settings.py`, `web/lib/settings.js`). A missing value, or a placeholder value
 starting with `change-me`, stops with a message naming the variable. Web settings are read at
 request time, never at build time, so `npm run build` works without secrets.
@@ -421,6 +431,9 @@ python -m eval.answers.run                   (dev answers + labeling sheet; LLM 
 python -m eval.answers.validate_judge        (judge vs owner labels; LLM calls: ask first)
 python -m eval.final --judge-validation eval/results/judge/<UTC time>   (test set, once)
 docker compose up --build -d ai_worker   (after code or .env changes; with LLM_API_KEY it also generates notes and quizzes that teachers ask for)
+python -m eval.pilot.usage --course CS-OS-2026 --from 2026-12-01 --to 2026-12-07
+cd web && npm run delete-user -- --email student@example.com [--delete-questions]
+python -m eval.readme_results          (after a new evaluation run; CI runs it with --check)
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

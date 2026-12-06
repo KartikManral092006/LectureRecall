@@ -50,10 +50,12 @@ function StudyLinks({ lectureId, quizQuestionCount, isTeacher }) {
   );
 }
 
+export const metadata = { title: "Lecture" };
+
 export default async function LecturePage({ params, searchParams }) {
   const { lectureId } = await params;
-  const { t } = await searchParams;
-  const requestedStartSeconds = parseStartSeconds(t);
+  const query = await searchParams;
+  const requestedStartSeconds = parseStartSeconds(query.t);
   const returnPath = lecturePagePath(lectureId, requestedStartSeconds);
   const { lecture, membership } = await requireLectureMemberForPage(lectureId, returnPath);
   const startSeconds = startSecondsWithinLecture(requestedStartSeconds, lecture.durationSeconds);

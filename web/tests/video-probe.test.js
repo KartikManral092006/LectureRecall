@@ -17,7 +17,7 @@ const ffprobeOutputWithoutAudio = JSON.stringify({
   format: { duration: "5.000000" },
 });
 
-test("parseProbeOutput reads the duration and codecs from ffprobe JSON", () => {
+test("parseProbeOutput reads the duration and codecs when given ffprobe JSON", () => {
   assert.deepEqual(parseProbeOutput(ffprobeOutputWithAudio), {
     durationSeconds: 3725.4,
     videoCodec: "h264",
@@ -25,7 +25,7 @@ test("parseProbeOutput reads the duration and codecs from ffprobe JSON", () => {
   });
 });
 
-test("parseProbeOutput reports a missing audio stream as null", () => {
+test("parseProbeOutput reports the audio codec as null when there is no audio stream", () => {
   assert.equal(parseProbeOutput(ffprobeOutputWithoutAudio).audioCodec, null);
 });
 
@@ -36,7 +36,7 @@ test("parseProbeOutput gives an unusable duration when ffprobe found nothing", (
   assert.equal(videoDetails.videoCodec, null);
 });
 
-test("checkProbedVideo accepts a video with a duration, a video and an audio stream", () => {
+test("checkProbedVideo accepts the video when it has a duration, a video and an audio stream", () => {
   const videoDetails = parseProbeOutput(ffprobeOutputWithAudio);
 
   assert.equal(checkProbedVideo(videoDetails), videoDetails);

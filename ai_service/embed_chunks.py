@@ -12,12 +12,11 @@ from ai_service.chunking import DEFAULT_CHUNK_CONFIG, parse_chunk_config
 from ai_service.embeddings import (
     EmbeddingModel,
     Vector,
-    check_dimensions,
     embed_passages,
     vector_literal,
 )
 from ai_service.index_lectures import CourseNotFoundError
-from ai_service.search_models import load_embedding_model
+from ai_service.search_models import load_checked_embedding_model
 from ai_service.settings import SettingsError, read_embedding_dimensions, read_required_setting
 from ai_service.transcription import never_stop
 
@@ -127,9 +126,7 @@ def print_progress(message: str) -> None:
 def checked_model_loader(expected_dimensions: int) -> Callable[[str], EmbeddingModel]:
     def load_model(model_name: str) -> EmbeddingModel:
         print_progress(f"loading {model_name}")
-        model = load_embedding_model(model_name)
-        check_dimensions(model, expected_dimensions)
-        return model
+        return load_checked_embedding_model(model_name, expected_dimensions)
 
     return load_model
 

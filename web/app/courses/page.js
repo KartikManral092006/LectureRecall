@@ -4,7 +4,7 @@ import { requireSignedInUserForPage } from "@/lib/course-access.js";
 import { listCoursesForUser } from "@/lib/courses.js";
 import { getDatabase } from "@/lib/database.js";
 
-export const metadata = { title: "My courses · LectureRecall" };
+export const metadata = { title: "My courses" };
 
 export default async function MyCoursesPage() {
   const user = await requireSignedInUserForPage("/courses");

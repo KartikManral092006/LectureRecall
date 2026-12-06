@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from ai_service.answers import Outcome
+from ai_service.answers import AnswerOutcome
 from eval.answers.answer_metrics import (
     mean_cost_usd,
     mean_latency_milliseconds,
@@ -26,7 +26,7 @@ def evaluated(
     ranges = (AnswerRange(1, 0.0, 20.0),) if answerable else ()
     question = Question(question_id, "a question", "CS-OS", ranges, 2)
     called_llm = reason != "below_refusal_threshold"
-    outcome = Outcome(
+    outcome = AnswerOutcome(
         status,
         reason,
         cost_usd=Decimal(cost),

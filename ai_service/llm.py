@@ -1,3 +1,4 @@
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -5,12 +6,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from ai_service.settings import LLMSettings
+
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 REQUEST_TIMEOUT_SECONDS = 30.0
 REASONING_EFFORT = "low"
 TEMPERATURE = 0.6
 USER_AGENT = "LectureRecall/0.1"
 ERROR_BODY_PREVIEW_LENGTH = 300
+UNREADABLE_ERROR_BODY = "the error details could not be read"
 
 PostJson = Callable[[str, dict[str, str], dict[str, Any], float], dict[str, Any]]
 
@@ -34,7 +38,10 @@ class LLMUnavailableError(Exception):
 
 
 def provider_error_message(error: urllib.error.HTTPError) -> str:
-    body = error.read().decode("utf-8", errors="replace")
+    try:
+        body = error.read().decode("utf-8", errors="replace")
+    except (OSError, http.client.HTTPException):
+        return UNREADABLE_ERROR_BODY
     try:
         return str(json.loads(body)["error"]["message"])
     except (ValueError, KeyError, TypeError):
@@ -54,7 +61,7 @@ def post_json(
         raise LLMUnavailableError(
             f"The LLM provider answered with status {error.code}: {provider_error_message(error)}"
         ) from error
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise LLMUnavailableError(
             f"Could not get an answer from the LLM provider: {error}"
         ) from error
@@ -114,3 +121,9 @@ class GroqClient:
         )
         document = self.post(GROQ_CHAT_COMPLETIONS_URL, headers, body, REQUEST_TIMEOUT_SECONDS)
         return response_from_document(document, self.model)
+
+
+def llm_client_for(llm_settings: LLMSettings | None) -> LLMClient | None:
+    if llm_settings is None:
+        return None
+    return GroqClient(api_key=llm_settings.api_key, model=llm_settings.model)

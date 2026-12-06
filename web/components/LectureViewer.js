@@ -1,17 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { findActiveSegmentIndex } from "@/lib/transcript-sync.js";
 import styles from "./LectureViewer.module.css";
 import NotesPanel from "./NotesPanel.js";
 import TranscriptPanel from "./TranscriptPanel.js";
-
-function ignoreBlockedAutoplay() {}
-
-function playFrom(video, seconds) {
-  video.currentTime = seconds;
-  video.play().catch(ignoreBlockedAutoplay);
-}
+import useStartAt, { playFrom } from "./useStartAt.js";
 
 export default function LectureViewer({
   videoUrl,
@@ -24,21 +18,7 @@ export default function LectureViewer({
   const videoRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(-1);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (startSeconds <= 0) {
-      return undefined;
-    }
-    function jumpToStart() {
-      playFrom(video, startSeconds);
-    }
-    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
-      jumpToStart();
-      return undefined;
-    }
-    video.addEventListener("loadedmetadata", jumpToStart, { once: true });
-    return () => video.removeEventListener("loadedmetadata", jumpToStart);
-  }, [startSeconds]);
+  useStartAt(videoRef, startSeconds);
 
   function updateActiveSegment() {
     setActiveIndex(findActiveSegmentIndex(segments, videoRef.current.currentTime));

@@ -81,7 +81,7 @@ def release_stale_jobs(
             FAIL_EXHAUSTED_STALE_JOBS_SQL, [STALE_JOB_ERROR, stale_after_seconds]
         ).fetchall()
         for _, lecture_id, kind in failed_rows:
-            mark_lecture_failed_after(connection, kind, lecture_id)
+            mark_lecture_failed_if_pipeline_job(connection, kind, lecture_id)
         requeued_rows = connection.execute(
             REQUEUE_STALE_JOBS_SQL, [STALE_JOB_ERROR, stale_after_seconds]
         ).fetchall()
@@ -91,7 +91,9 @@ def release_stale_jobs(
     )
 
 
-def mark_lecture_failed_after(connection: psycopg.Connection, kind: str, lecture_id: int) -> None:
+def mark_lecture_failed_if_pipeline_job(
+    connection: psycopg.Connection, kind: str, lecture_id: int
+) -> None:
     if kind in PIPELINE_JOB_KINDS:
         mark_lecture_failed(connection, lecture_id)
 
@@ -114,7 +116,7 @@ def record_failure(connection: psycopg.Connection, job: Job, error_message: str)
                     WHERE id = %s AND status = 'running' AND attempts = %s""",
                 [shorten_error(error_message), job.id, job.attempts],
             )
-            mark_lecture_failed_after(connection, job.kind, job.lecture_id)
+            mark_lecture_failed_if_pipeline_job(connection, job.kind, job.lecture_id)
         return
     connection.execute(
         """UPDATE jobs

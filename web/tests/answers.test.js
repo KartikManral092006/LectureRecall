@@ -105,7 +105,7 @@ test("answer route returns 403 without calling the AI API when the user is not a
   assert.deepEqual(aiApiCalls, []);
 });
 
-test("answer route sends the checked course id, the session user id and the trimmed question", async () => {
+test("answer route sends the checked course id, session user id and trimmed question when a member asks", async () => {
   const { response, aiApiCalls } = await respond({
     body: { question: "  semaphore kya hai ", course_id: 99, user_id: 1 },
   });
@@ -115,7 +115,7 @@ test("answer route sends the checked course id, the session user id and the trim
   assert.equal(response.headers.get("cache-control"), "private, no-store");
 });
 
-test("answer route rejects a body that is not JSON, empty or too long with 400", async () => {
+test("answer route returns 400 when the body is not JSON, empty or too long", async () => {
   const cases = [
     ["question=semaphore", INVALID_QUESTION_JSON_MESSAGE],
     [{ question: "   " }, EMPTY_ASK_MESSAGE],
@@ -139,7 +139,7 @@ test("answer route answers 502 with a plain message and logs the cause when the 
   assert.match(String(loggedErrors[0][1]), /timed out/);
 });
 
-test("answer route turns each citation into a chip that opens the lecture at that second", async () => {
+test("answer route links each citation chip to its lecture second when the answer has citations", async () => {
   const { response } = await respond();
 
   const body = await response.json();
@@ -186,7 +186,7 @@ test("answer route says clearly when a question is not covered and keeps the clo
   assert.equal(body.results.length, 1);
 });
 
-test("answer route explains why only search results are shown", async () => {
+test("answer route explains why only search results are shown when there is no generated answer", async () => {
   for (const reason of Object.keys(NO_ANSWER_MESSAGES)) {
     const { response } = await respond({
       aiApiAnswer: {
@@ -206,7 +206,7 @@ test("answer route explains why only search results are shown", async () => {
   }
 });
 
-test("answerTextParts drops a marker that has no citation", () => {
+test("answerTextParts drops a marker when it has no citation", () => {
   const parts = answerTextParts("Semaphores count [4].", []);
 
   assert.deepEqual(parts, [
@@ -215,11 +215,11 @@ test("answerTextParts drops a marker that has no citation", () => {
   ]);
 });
 
-test("citationLabel names the lecture and the moment", () => {
+test("citationLabel names the lecture and the moment when given a lecture number and seconds", () => {
   assert.equal(citationLabel(12, 872.9), "Lecture 12, 14:32");
 });
 
-test("callAiApiAnswer sends the internal token and the JSON body to /answer", async () => {
+test("callAiApiAnswer sends the internal token and the JSON body to /answer when called", async () => {
   const requests = [];
   const fetchFunction = async (url, options) => {
     requests.push({ url: String(url), options });

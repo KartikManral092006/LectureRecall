@@ -2,8 +2,10 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import psycopg
 import pytest
 
+from ai_service.tests.fakes import FakeEmbedder, create_course, create_lecture, save_lecture_chunks
 from eval.answers.answer_report import CallCounts
 from eval.answers.judge import (
     JUDGE_PROMPT_VERSION,
@@ -22,7 +24,8 @@ from eval.answers.judge_report import (
     read_validation,
     validation_problems,
 )
-from eval.answers.labels import LabeledAnswer
+from eval.answers.labels import LabeledAnswer, LabelingError
+from eval.answers.validate_judge import cases_from_labels
 
 
 def labeled(question_id: str, faithful: int, citations: int, answers: int) -> LabeledAnswer:
@@ -137,3 +140,40 @@ def test_read_validation_refuses_a_folder_without_a_judge_result(tmp_path: Path)
     (tmp_path / "results.json").write_text(json.dumps({"area": "retrieval"}), encoding="utf-8")
     with pytest.raises(ValidationFileError, match="not a judge validation"):
         read_validation(tmp_path)
+
+
+def first_chunk_id(connection: psycopg.Connection, lecture_id: int) -> int:
+    return connection.execute(
+        "SELECT min(id) FROM chunks WHERE lecture_id = %s", [lecture_id]
+    ).fetchone()[0]
+
+
+def test_cases_from_labels_builds_a_case_when_every_cited_chunk_exists(
+    connection: psycopg.Connection,
+) -> None:
+    lecture_id = create_lecture(connection, create_course(connection, "CS-OS"))
+    save_lecture_chunks(connection, lecture_id, ["A semaphore is a counter."], FakeEmbedder())
+    chunk_id = first_chunk_id(connection, lecture_id)
+    labels = {"faithful": 1, "citations_correct": 1, "answers_question": 1}
+    answer = LabeledAnswer(2, "d1", "CS-OS", "q", "a [1].", ((1, chunk_id),), labels)
+
+    cases = cases_from_labels(connection, [answer])
+
+    assert cases["d1"].excerpts[0].chunk.text == "A semaphore is a counter."
+
+
+def test_cases_from_labels_lists_stale_chunks_and_unknown_courses_together(
+    connection: psycopg.Connection,
+) -> None:
+    lecture_id = create_lecture(connection, create_course(connection, "CS-OS"))
+    save_lecture_chunks(connection, lecture_id, ["A semaphore is a counter."], FakeEmbedder())
+    stale_id = first_chunk_id(connection, lecture_id) + 1000
+    labels = {"faithful": 1, "citations_correct": 1, "answers_question": 1}
+    stale = LabeledAnswer(2, "d1", "CS-OS", "q", "a [1].", ((1, stale_id),), labels)
+    unknown_course = LabeledAnswer(3, "d2", "CS-XX", "q", "a [1].", ((1, 5),), labels)
+
+    with pytest.raises(LabelingError) as error:
+        cases_from_labels(connection, [stale, unknown_course])
+
+    assert [problem.split(":")[0] for problem in error.value.problems] == ["d1", "d2"]
+    assert f"cited chunks {stale_id} of CS-OS were not found" in error.value.problems[0]

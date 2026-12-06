@@ -27,8 +27,9 @@ from eval.answers.answer_report import (
 )
 from eval.answers.answer_run import LATENCY_RULE, EvaluatedAnswer, judge_case
 from eval.answers.judge import JUDGE_CRITERIA, JUDGE_PROMPT_VERSION, JudgeResult
-from eval.answers.labels import case_lines
+from eval.answers.labels import case_body_lines
 from eval.answers.llm_cache import CACHE_RULE
+from eval.formatting import code_version_line
 from eval.records import FOLDER_TIME_FORMAT, write_json
 from eval.retrieval.language import LANGUAGES
 from eval.retrieval.metrics import (
@@ -109,8 +110,7 @@ def data_lines(run: AnswerRunInfo) -> list[str]:
         configuration_line(run),
         f"- Machine: {run.environment['platform']}, {run.environment['cpu_count']} CPUs.",
         f"- Command: `{run.command}`",
-        f"- Code: commit {run.git.get('commit')}"
-        + (" with uncommitted changes" if run.git.get("uncommitted_changes") else ""),
+        code_version_line(run.git),
         *[f"- {note}" for note in run.notes],
         "",
     ]
@@ -204,14 +204,18 @@ def calls_line(name: str, calls: CallCounts) -> str:
     )
 
 
-def id_list(answers: Sequence[EvaluatedAnswer], with_status: bool = False) -> str:
+def question_ids(answers: Sequence[EvaluatedAnswer]) -> str:
     if not answers:
         return "none"
-    if with_status:
-        return ", ".join(
-            f"{answer.question.question_id} ({status_label(answer)})" for answer in answers
-        )
     return ", ".join(answer.question.question_id for answer in answers)
+
+
+def question_ids_with_status(answers: Sequence[EvaluatedAnswer]) -> str:
+    if not answers:
+        return "none"
+    return ", ".join(
+        f"{answer.question.question_id} ({status_label(answer)})" for answer in answers
+    )
 
 
 def failed_criteria(result: JudgeResult | None) -> list[str]:
@@ -241,16 +245,16 @@ def failure_lines(run: AnswerRunInfo) -> list[str]:
     not_covered = [answer for answer in run.answers if not answer.question.answerable]
     lines = [
         f"- Answerable, no correct chunk in the top {RESULTS_PER_QUESTION}: "
-        + id_list([answer for answer in answerable if answer.first_correct_rank is None]),
+        + question_ids([answer for answer in answerable if answer.first_correct_rank is None]),
         "- Answerable, refused: "
-        + id_list(
-            [answer for answer in answerable if answer.outcome.status == "not_covered"], True
+        + question_ids_with_status(
+            [answer for answer in answerable if answer.outcome.status == "not_covered"]
         ),
         "- Not covered, answered anyway: "
-        + id_list([answer for answer in not_covered if answer.outcome.status == "answered"]),
+        + question_ids([answer for answer in not_covered if answer.outcome.status == "answered"]),
         "- Fell back to search results: "
-        + id_list(
-            [answer for answer in run.answers if answer.outcome.status == "search_only"], True
+        + question_ids_with_status(
+            [answer for answer in run.answers if answer.outcome.status == "search_only"]
         ),
     ]
     if run.judge is not None:
@@ -274,46 +278,32 @@ def definition_lines() -> list[str]:
     return [f"- {rule}" for rule in rules]
 
 
+def section(heading: str, body: list[str]) -> list[str]:
+    return [f"## {heading}", "", *body, ""]
+
+
+def llm_call_lines(run: AnswerRunInfo) -> list[str]:
+    lines = [calls_line("Answers", run.answer_calls)]
+    if run.judge is not None:
+        lines.append(calls_line("Judge", run.judge.calls))
+    return lines
+
+
 def summary_markdown(run: AnswerRunInfo) -> str:
     lines = [
         *title_lines(run),
         *data_lines(run),
-        "## Search (answerable questions)",
-        "",
-        *retrieval_lines(run),
-        "",
-        "## Refusals",
-        "",
-        *refusal_lines(refusal_rates(run.answers)),
-        "",
+        *section("Search (answerable questions)", retrieval_lines(run)),
+        *section("Refusals", refusal_lines(refusal_rates(run.answers))),
     ]
     if run.judge is not None:
-        lines += ["## Answer quality (LLM judge)", "", *quality_lines(run.judge), ""]
+        lines += section("Answer quality (LLM judge)", quality_lines(run.judge))
     lines += [
-        "## Cost and latency",
-        "",
-        *cost_latency_lines(run.answers),
-        "",
-        "## Outcomes",
-        "",
-        *outcome_lines(run.answers),
-        "",
-        "## Questions that failed a check",
-        "",
-        *failure_lines(run),
-        "",
-        "## LLM calls in this run",
-        "",
-        calls_line("Answers", run.answer_calls),
-    ]
-    if run.judge is not None:
-        lines.append(calls_line("Judge", run.judge.calls))
-    lines += [
-        "",
-        "## Definitions",
-        "",
-        *definition_lines(),
-        "",
+        *section("Cost and latency", cost_latency_lines(run.answers)),
+        *section("Outcomes", outcome_lines(run.answers)),
+        *section("Questions that failed a check", failure_lines(run)),
+        *section("LLM calls in this run", llm_call_lines(run)),
+        *section("Definitions", definition_lines()),
         "Questions, answers, the excerpts sent to the LLM and the judge's reasons are in "
         "`traces/answers.md`, which is not committed.",
         "",
@@ -341,7 +331,7 @@ def answer_trace_lines(run: AnswerRunInfo, answer: EvaluatedAnswer) -> list[str]
         "",
     ]
     if answer.outcome.status == "answered":
-        lines += case_lines(answer.question.question_id, judge_case(answer))[2:]
+        lines += case_body_lines(judge_case(answer))
         lines += judge_trace_lines(judge_result_of(run, answer))
     else:
         lines += [f"Question: {answer.question.text}", ""]

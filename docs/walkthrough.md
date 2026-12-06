@@ -738,3 +738,51 @@ quiz page /lectures/<id>/quiz
      "Where the lecture explains this: Lecture N, 14:32" -> /lectures/<id>?t=872
   -> scored in the browser, nothing stored
 ```
+
+## Phase 8: pilot readiness
+
+### Privacy page and account deletion
+
+```
+any page -> footer link "Privacy: what LectureRecall stores" -> /privacy (no sign-in needed)
+  -> what is stored, who can see it, how questions are measured, how to ask for deletion
+  -> contact: PRIVACY_CONTACT_EMAIL from web/.env.local, or "ask your course teacher" when empty
+
+npm run delete-user -- --email student@example.com [--delete-questions]
+  -> one transaction: SELECT id FROM users WHERE email = ... FOR UPDATE
+       (--delete-questions: DELETE FROM answers WHERE user_id = ...)
+       DELETE FROM users WHERE id = ...
+         foreign keys: sessions, accounts, course_members, answer_feedback deleted;
+         answers.user_id, note_items.edited_by, quiz_questions.edited_by set to null
+```
+
+### The weekly pilot report
+
+```
+python -m eval.pilot.usage --course CS-OS-2026 --from 2026-12-01 --to 2026-12-07
+  -> answers of that course created from 00:00 UTC on the first day to the end of the last day,
+     each with the asker's own rating (LEFT JOIN answer_feedback on the same user)
+  -> questions, people asking, answered / not_covered / search_only and their reasons,
+     cached answers, thumbs-up rate, average latency, total and per-question cost, per day
+  -> eval/results/pilot/<UTC time>/
+       results.json   counts and rates, no names, emails or user ids
+       summary.md     the same as tables, with the rule behind each number
+       traces/thumbs-down.md   the thumbs-down questions and answers (git-ignored)
+```
+
+### Checks on every push
+
+```
+GitHub Actions (.github/workflows/ci.yml)
+  web job          npm ci -> npm run lint -> npm test -> npm run build
+  ai-service job   postgres service (pgvector) -> CPU-only torch -> requirements-dev.txt
+                   -> ruff check -> ruff format --check
+                   -> pytest (REQUIRE_TEST_DATABASE=1: database tests fail instead of skip;
+                              HF_HUB_OFFLINE=1: any model download fails)
+                   -> python -m eval.readme_results --check
+
+python -m eval.readme_results
+  -> newest ASR run, newest final retrieval result, newest embedding comparison,
+     newest final answer result in eval/results/
+  -> README.md between <!-- results:start --> and <!-- results:end -->
+```

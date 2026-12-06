@@ -1,4 +1,3 @@
-import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,7 +7,7 @@ from typing import Any
 
 from ai_service.answer_prompt import ANSWER_SYSTEM_PROMPT
 from ai_service.answer_store import Citation
-from ai_service.answers import AnswerConfig
+from ai_service.answers import COST_STEP, AnswerConfig
 from ai_service.llm import REASONING_EFFORT, TEMPERATURE
 from ai_service.refusal import REFUSAL_SCORE_NAMES
 from eval.answers.answer_metrics import (
@@ -26,6 +25,7 @@ from eval.answers.answer_metrics import (
 from eval.answers.answer_run import LATENCY_RULE, EvaluatedAnswer
 from eval.answers.judge import JUDGE_CRITERIA, JUDGE_PROMPT_VERSION, JudgeResult
 from eval.answers.llm_cache import CACHE_RULE
+from eval.records import text_sha256
 from eval.retrieval.database import CourseLectures
 from eval.retrieval.experiment import QuestionResult
 from eval.retrieval.language import LANGUAGES
@@ -41,8 +41,6 @@ from eval.retrieval.report import (
     scores_document,
     scores_of,
 )
-
-COST_STEP = Decimal("0.000001")
 
 
 @dataclass(frozen=True)
@@ -85,10 +83,6 @@ class AnswerRunInfo:
     @property
     def is_final(self) -> bool:
         return self.question_set.name == "test"
-
-
-def sha256_of(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def money(value: Decimal | None) -> str | None:
@@ -139,7 +133,7 @@ def configuration_document(run: AnswerRunInfo) -> dict[str, Any]:
         "max_output_tokens": run.config.max_output_tokens,
         "llm_temperature": TEMPERATURE,
         "llm_reasoning_effort": REASONING_EFFORT,
-        "answer_system_prompt_sha256": sha256_of(ANSWER_SYSTEM_PROMPT),
+        "answer_system_prompt_sha256": text_sha256(ANSWER_SYSTEM_PROMPT),
         "input_price_per_million_tokens": str(run.input_price_per_million_tokens),
         "output_price_per_million_tokens": str(run.output_price_per_million_tokens),
     }

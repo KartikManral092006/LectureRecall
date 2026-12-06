@@ -62,7 +62,7 @@ class AnswerRequest:
 
 
 @dataclass(frozen=True)
-class Generation:
+class LLMAnswer:
     status: str
     status_reason: str | None
     answer_text: str | None
@@ -79,7 +79,7 @@ class Generation:
 
 
 @dataclass(frozen=True)
-class Outcome:
+class AnswerOutcome:
     status: str
     status_reason: str | None
     answer_text: str | None = None
@@ -107,7 +107,7 @@ def token_cost(input_tokens: int, output_tokens: int, settings: LLMSettings) -> 
 
 def ask_llm(
     llm: LLMClient, config: AnswerConfig, question: str, chunks: list[ChunkDetails]
-) -> Generation:
+) -> LLMAnswer:
     first_prompt = answer_user_prompt(question, chunks)
     prompt = first_prompt
     responses: list[LLMResponse] = []
@@ -115,17 +115,17 @@ def ask_llm(
         try:
             response = llm.complete(ANSWER_SYSTEM_PROMPT, prompt, config.max_output_tokens)
         except LLMUnavailableError:
-            return Generation("search_only", "llm_unavailable", None, (), tuple(responses))
+            return LLMAnswer("search_only", "llm_unavailable", None, (), tuple(responses))
         responses.append(response)
         check = check_citations(response.text, len(chunks))
         if check.not_covered:
-            return Generation("not_covered", "llm_not_covered", None, (), tuple(responses))
+            return LLMAnswer("not_covered", "llm_not_covered", None, (), tuple(responses))
         if check.valid:
-            return Generation(
+            return LLMAnswer(
                 "answered", None, check.cleaned_text, check.cited_numbers, tuple(responses)
             )
         prompt = retry_user_prompt(first_prompt, response.text, check, len(chunks))
-    return Generation("search_only", "invalid_citations", None, (), tuple(responses))
+    return LLMAnswer("search_only", "invalid_citations", None, (), tuple(responses))
 
 
 def citations_for(
@@ -148,9 +148,9 @@ def citations_for(
 
 
 def outcome_from_generation(
-    generation: Generation, chunks: list[ChunkDetails], settings: LLMSettings
-) -> Outcome:
-    return Outcome(
+    generation: LLMAnswer, chunks: list[ChunkDetails], settings: LLMSettings
+) -> AnswerOutcome:
+    return AnswerOutcome(
         status=generation.status,
         status_reason=generation.status_reason,
         answer_text=generation.answer_text,
@@ -162,8 +162,8 @@ def outcome_from_generation(
     )
 
 
-def outcome_from_cache(cached: CachedAnswer) -> Outcome:
-    return Outcome(
+def outcome_from_cache(cached: CachedAnswer) -> AnswerOutcome:
+    return AnswerOutcome(
         status=cached.status,
         status_reason=cached.status_reason,
         answer_text=cached.answer_text,
@@ -198,7 +198,7 @@ def generate_outcome(
     config: AnswerConfig,
     question: str,
     hits: list[SearchHit],
-) -> Outcome:
+) -> AnswerOutcome:
     chunks = prompt_chunks(hits, config)
     generation = ask_llm(llm, config, question, chunks)
     return outcome_from_generation(generation, chunks, llm_settings)
@@ -210,17 +210,17 @@ def decide_outcome(
     request: AnswerRequest,
     cache_key: CacheKey,
     hits: list[SearchHit],
-) -> Outcome:
+) -> AnswerOutcome:
     if is_refused(hits, tools.config):
-        return Outcome("not_covered", "below_refusal_threshold")
+        return AnswerOutcome("not_covered", "below_refusal_threshold")
     cached = find_cached_answer(connection, cache_key)
     if cached is not None:
         return outcome_from_cache(cached)
     if tools.llm is None or tools.llm_settings is None:
-        return Outcome("search_only", "llm_not_configured")
+        return AnswerOutcome("search_only", "llm_not_configured")
     reason = limit_reason(connection, tools.limits, request.user_id)
     if reason is not None:
-        return Outcome("search_only", reason)
+        return AnswerOutcome("search_only", reason)
     return generate_outcome(tools.llm, tools.llm_settings, tools.config, request.question, hits)
 
 

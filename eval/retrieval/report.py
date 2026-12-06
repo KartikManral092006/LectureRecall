@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_service.search import CANDIDATES_PER_LIST, RERANK_CANDIDATES, RRF_K, ChunkScores
+from eval.formatting import code_version_line, percent
 from eval.records import FOLDER_TIME_FORMAT, file_sha256, write_json
 from eval.retrieval.database import CourseLectures
 from eval.retrieval.experiment import ConfigurationResult, QuestionResult, RetrievedChunk
@@ -179,10 +180,6 @@ def results_document(run: RunInfo) -> dict[str, Any]:
     }
 
 
-def percent(rate: float | None) -> str:
-    return "n/a" if rate is None else f"{rate * 100:.1f}%"
-
-
 def mrr_cell(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}"
 
@@ -300,8 +297,7 @@ def data_lines(run: RunInfo) -> list[str]:
         f"- Models: embedding `{run.embedding_model}`, reranker `{run.reranker_model}`.",
         f"- Machine: {run.environment['platform']}, {run.environment['cpu_count']} CPUs.",
         f"- Command: `{run.command}`",
-        f"- Code: commit {run.git.get('commit')}"
-        + (" with uncommitted changes" if run.git.get("uncommitted_changes") else ""),
+        code_version_line(run.git),
         "",
     ]
 

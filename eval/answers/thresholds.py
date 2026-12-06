@@ -35,7 +35,7 @@ class ThresholdRow:
         return self.wrong_refusals / self.answerable_count
 
     @property
-    def balance(self) -> float:
+    def youden_j(self) -> float:
         return self.correct_refusal_rate - self.wrong_refusal_rate
 
 
@@ -66,6 +66,6 @@ def threshold_rows(questions: Sequence[ScoredQuestion]) -> list[ThresholdRow]:
 def suggested_row(rows: Sequence[ThresholdRow]) -> ThresholdRow:
     best = rows[0]
     for row in rows[1:]:
-        if row.balance > best.balance:
+        if row.youden_j > best.youden_j:
             best = row
     return best

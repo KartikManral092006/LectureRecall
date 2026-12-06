@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from eval.asr.experiment import ClipResult, ConfigResult, PreparedClip
+from eval.asr.experiment import WARM_UP_SECONDS, ClipResult, ConfigResult, PreparedClip
 from eval.asr.metrics import (
     TermCount,
     WordErrorCounts,
@@ -13,6 +13,7 @@ from eval.asr.metrics import (
     term_error_rate,
 )
 from eval.asr.normalization import AFTER_DESCRIPTION, BEFORE_DESCRIPTION
+from eval.formatting import code_version_line, percent
 from eval.records import FOLDER_TIME_FORMAT, write_json
 
 TERM_ERROR_DESCRIPTION = (
@@ -21,7 +22,7 @@ TERM_ERROR_DESCRIPTION = (
 )
 TIMING_DESCRIPTION = (
     "Real-time factor = transcription seconds / audio seconds. Model loading and one "
-    "30-second warm-up per model are not counted."
+    f"{WARM_UP_SECONDS:g}-second warm-up per model are not counted."
 )
 
 
@@ -140,10 +141,6 @@ def results_document(run: RunInfo) -> dict[str, Any]:
     }
 
 
-def percent(rate: float | None) -> str:
-    return "n/a" if rate is None else f"{rate * 100:.1f}%"
-
-
 def term_cell(term_counts: dict[str, TermCount]) -> str:
     present = {term: count for term, count in term_counts.items() if count.occurrences}
     occurrences = sum(count.occurrences for count in present.values())
@@ -209,8 +206,7 @@ def summary_markdown(run: RunInfo) -> str:
         f"- Machine: {environment['platform']}, {environment['cpu_count']} CPUs; "
         f"faster-whisper {environment['faster_whisper']}.",
         f"- Command: `{run.command}`",
-        f"- Code: commit {run.git.get('commit')}"
-        + (" with uncommitted changes" if run.git.get("uncommitted_changes") else ""),
+        code_version_line(run.git),
         "",
         "## Every configuration",
         "",

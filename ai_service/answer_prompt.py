@@ -49,10 +49,12 @@ def excerpt_block(number: int, chunk: ChunkDetails) -> str:
     )
 
 
+def numbered_excerpts(chunks: list[ChunkDetails]) -> str:
+    return "\n\n".join(excerpt_block(number, chunk) for number, chunk in enumerate(chunks, start=1))
+
+
 def answer_user_prompt(question: str, chunks: list[ChunkDetails]) -> str:
-    excerpts = "\n\n".join(
-        excerpt_block(number, chunk) for number, chunk in enumerate(chunks, start=1)
-    )
+    excerpts = numbered_excerpts(chunks)
     return (
         f"<question>\n{html.escape(question, quote=False)}\n</question>\n\n"
         f"Lecture excerpts:\n\n{excerpts}\n\n"

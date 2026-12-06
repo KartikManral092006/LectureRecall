@@ -10,25 +10,25 @@ const settings = {
 };
 const fakeDatabase = { query: async () => ({ rows: [] }) };
 
-test("auth options use the configured secret", () => {
+test("auth options use the configured secret when built from settings", () => {
   assert.equal(buildAuthOptions(settings, fakeDatabase).secret, settings.secret);
 });
 
-test("auth options offer Google as the only sign-in method", () => {
+test("auth options offer Google as the only sign-in method when built from settings", () => {
   const options = buildAuthOptions(settings, fakeDatabase);
 
   assert.deepEqual(Object.keys(options.socialProviders), ["google"]);
   assert.equal(options.emailAndPassword, undefined);
 });
 
-test("auth options encrypt stored OAuth tokens and keep telemetry off", () => {
+test("auth options encrypt stored OAuth tokens and keep telemetry off when built from settings", () => {
   const options = buildAuthOptions(settings, fakeDatabase);
 
   assert.equal(options.account.encryptOAuthTokens, true);
   assert.equal(options.telemetry.enabled, false);
 });
 
-test("auth options store users, sessions and accounts in our tables", () => {
+test("auth options store users, sessions and accounts in our tables when built from settings", () => {
   const options = buildAuthOptions(settings, fakeDatabase);
 
   assert.equal(options.user.modelName, "users");

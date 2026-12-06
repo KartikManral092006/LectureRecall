@@ -1,14 +1,13 @@
 import { getCurrentUser } from "@/lib/current-user.js";
 import { getDatabase } from "@/lib/database.js";
+import { respondToReviewDelete, respondToReviewUpdate } from "@/lib/study-review.js";
 import {
   deleteQuizQuestion,
   findQuizQuestionForTeacher,
-  parseQuizQuestionUpdate,
-  respondToReviewDelete,
-  respondToReviewUpdate,
   saveQuizQuestionEdit,
   saveQuizQuestionStatus,
-} from "@/lib/study-review.js";
+} from "@/lib/study-review-store.js";
+import { parseQuizQuestionUpdate } from "@/lib/study-review-updates.js";
 
 function findQuizQuestion(userId, questionId) {
   return findQuizQuestionForTeacher(getDatabase(), userId, questionId);

@@ -1,14 +1,13 @@
 import { getCurrentUser } from "@/lib/current-user.js";
 import { getDatabase } from "@/lib/database.js";
+import { respondToReviewDelete, respondToReviewUpdate } from "@/lib/study-review.js";
 import {
   deleteNote,
   findNoteForTeacher,
-  parseNoteUpdate,
-  respondToReviewDelete,
-  respondToReviewUpdate,
   saveNoteEdit,
   saveNoteStatus,
-} from "@/lib/study-review.js";
+} from "@/lib/study-review-store.js";
+import { parseNoteUpdate } from "@/lib/study-review-updates.js";
 
 function findNote(userId, noteId) {
   return findNoteForTeacher(getDatabase(), userId, noteId);

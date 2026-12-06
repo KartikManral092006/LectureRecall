@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { scoreQuiz } from "@/lib/study-items.js";
 import styles from "./PracticeQuiz.module.css";
 import ui from "./ui.module.css";
+import useFocusTarget from "./useFocusTarget.js";
 
 function QuestionResult({ question, chosenOption }) {
   const isCorrect = chosenOption === question.correctOption;
@@ -23,7 +24,7 @@ function QuestionResult({ question, chosenOption }) {
   );
 }
 
-function QuizQuestion({ question, number, chosenOption, submitted, onChoose }) {
+function QuizQuestion({ question, number, chosenOption, submitted, firstOptionRef, onChoose }) {
   return (
     <li className={styles.question}>
       <fieldset className={styles.fieldset} disabled={submitted}>
@@ -33,6 +34,7 @@ function QuizQuestion({ question, number, chosenOption, submitted, onChoose }) {
         {question.options.map((option, index) => (
           <label key={index} className={styles.option}>
             <input
+              ref={index === 0 ? firstOptionRef : undefined}
               type="radio"
               name={`question-${question.id}`}
               checked={chosenOption === index}
@@ -47,10 +49,37 @@ function QuizQuestion({ question, number, chosenOption, submitted, onChoose }) {
   );
 }
 
+function QuizScore({ score, scoreRef, onTryAgain }) {
+  return (
+    <div className={styles.result}>
+      <p ref={scoreRef} tabIndex={-1} className={styles.score} role="status">
+        You got {score.correct} of {score.total} right.
+      </p>
+      <button type="button" className={ui.secondaryButton} onClick={onTryAgain}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+function ShowScoreButton({ answeredCount, questionCount }) {
+  return (
+    <div className={styles.result}>
+      <button type="submit" className={ui.button} disabled={answeredCount < questionCount}>
+        Show my score
+      </button>
+      <span className={ui.muted}>
+        {answeredCount} of {questionCount} answered
+      </span>
+    </div>
+  );
+}
+
 export default function PracticeQuiz({ questions }) {
   const [chosenOptions, setChosenOptions] = useState({});
   const [submitted, setSubmitted] = useState(false);
-  const scoreRef = useRef(null);
+  const [scoreRef, focusScore] = useFocusTarget();
+  const [firstOptionRef, focusFirstOption] = useFocusTarget();
   const answeredCount = Object.keys(chosenOptions).length;
   const score = scoreQuiz(questions, chosenOptions);
 
@@ -61,12 +90,13 @@ export default function PracticeQuiz({ questions }) {
   function showScore(event) {
     event.preventDefault();
     setSubmitted(true);
-    requestAnimationFrame(() => scoreRef.current?.focus());
+    focusScore();
   }
 
   function tryAgain() {
     setChosenOptions({});
     setSubmitted(false);
+    focusFirstOption();
   }
 
   return (
@@ -79,28 +109,15 @@ export default function PracticeQuiz({ questions }) {
             number={index + 1}
             chosenOption={chosenOptions[question.id]}
             submitted={submitted}
+            firstOptionRef={index === 0 ? firstOptionRef : undefined}
             onChoose={choose}
           />
         ))}
       </ol>
       {submitted ? (
-        <div className={styles.result}>
-          <p ref={scoreRef} tabIndex={-1} className={styles.score} role="status">
-            You got {score.correct} of {score.total} right.
-          </p>
-          <button type="button" className={ui.secondaryButton} onClick={tryAgain}>
-            Try again
-          </button>
-        </div>
+        <QuizScore score={score} scoreRef={scoreRef} onTryAgain={tryAgain} />
       ) : (
-        <div className={styles.result}>
-          <button type="submit" className={ui.button} disabled={answeredCount < questions.length}>
-            Show my score
-          </button>
-          <span className={ui.muted}>
-            {answeredCount} of {questions.length} answered
-          </span>
-        </div>
+        <ShowScoreButton answeredCount={answeredCount} questionCount={questions.length} />
       )}
     </form>
   );

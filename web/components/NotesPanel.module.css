@@ -34,7 +34,7 @@
 
 .point {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-small);
   overflow-wrap: anywhere;
 }
@@ -42,7 +42,7 @@
 .time {
   flex: none;
   min-width: 3.5rem;
-  min-height: 2rem;
+  min-height: 2.75rem;
   padding: 0 var(--space-small);
   border: 1px solid var(--color-accent);
   border-radius: 999px;

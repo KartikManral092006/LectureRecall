@@ -90,17 +90,17 @@ export async function respondToSearch({
     mode: parsed.mode,
     k: RESULT_COUNT,
   };
-  const answer = await callAiApiOrNull(
+  const searchReply = await callAiApiOrNull(
     searchAiApi,
     payload,
     logError,
     "Search through the AI API failed:",
   );
-  if (answer === null) {
+  if (searchReply === null) {
     return Response.json({ error: SEARCH_UNAVAILABLE_MESSAGE }, { status: 502 });
   }
   return Response.json(
-    { mode: parsed.mode, results: answer.results.map(searchResultFromAiApi) },
+    { mode: parsed.mode, results: searchReply.results.map(searchResultFromAiApi) },
     { headers: { "cache-control": "private, no-store" } },
   );
 }

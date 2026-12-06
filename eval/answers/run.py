@@ -88,7 +88,7 @@ def checked_question_set(
     tools: AnswerEvaluationTools,
 ) -> tuple[ValidatedQuestions, QuestionSet]:
     validated = validate_question_sets(connection, request.questions_folder)
-    question_set = validated.dev if request.question_set_name == "dev" else validated.test
+    question_set = validated.question_set_named(request.question_set_name)
     problems = readiness_problems(
         connection,
         question_set.questions,

@@ -95,7 +95,7 @@ def test_threshold_row_counts_correct_and_wrong_refusals() -> None:
 
     assert (row.correct_refusals, row.not_covered_count) == (1, 2)
     assert (row.wrong_refusals, row.answerable_count) == (1, 2)
-    assert row.balance == pytest.approx(0.0)
+    assert row.youden_j == pytest.approx(0.0)
 
 
 def test_a_question_without_results_is_refused_at_every_threshold() -> None:
@@ -106,7 +106,7 @@ def test_a_question_without_results_is_refused_at_every_threshold() -> None:
     assert [row.correct_refusals for row in rows] == [1]
 
 
-def test_the_suggestion_maximizes_the_balance_and_prefers_the_lower_threshold_on_a_tie() -> None:
+def test_the_suggestion_maximizes_youden_j_and_prefers_the_lower_threshold_on_a_tie() -> None:
     questions = [
         scored("a", True, 4.0),
         scored("b", True, 1.0),
@@ -117,7 +117,7 @@ def test_the_suggestion_maximizes_the_balance_and_prefers_the_lower_threshold_on
     rows = threshold_rows(questions)
     suggestion = suggested_row(rows)
 
-    assert [row.balance for row in rows] == pytest.approx([0.0, 0.5, 0.0, 0.5])
+    assert [row.youden_j for row in rows] == pytest.approx([0.0, 0.5, 0.0, 0.5])
     assert suggestion.threshold == pytest.approx(-0.5)
 
 

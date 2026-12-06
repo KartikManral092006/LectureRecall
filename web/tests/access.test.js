@@ -31,7 +31,7 @@ function fakeDependencies({ user, memberships = {} }) {
   };
 }
 
-test("canViewCourse allows students and teachers", () => {
+test("canViewCourse allows the member when their role is student or teacher", () => {
   assert.equal(canViewCourse(student), true);
   assert.equal(canViewCourse(teacher), true);
 });
@@ -40,28 +40,28 @@ test("canViewCourse refuses when there is no membership", () => {
   assert.equal(canViewCourse(null), false);
 });
 
-test("canViewCourse refuses an unknown role", () => {
+test("canViewCourse refuses the member when their role is unknown", () => {
   assert.equal(canViewCourse({ ...student, role: "visitor" }), false);
 });
 
-test("canReviewNotesAndQuizzes allows only teachers", () => {
+test("canReviewNotesAndQuizzes allows the member only when their role is teacher", () => {
   assert.equal(canReviewNotesAndQuizzes(teacher), true);
   assert.equal(canReviewNotesAndQuizzes(student), false);
   assert.equal(canReviewNotesAndQuizzes(null), false);
 });
 
-test("parseDatabaseId accepts positive whole numbers", () => {
+test("parseDatabaseId accepts the value when it is a positive whole number", () => {
   assert.equal(parseDatabaseId("1"), 1);
   assert.equal(parseDatabaseId("2147483647"), 2147483647);
 });
 
-test("parseDatabaseId rejects anything that is not a database id", () => {
+test("parseDatabaseId rejects the value when it is not a database id", () => {
   for (const rawId of ["0", "-1", "01", "1.5", "abc", "1;DROP", "", "2147483648", null]) {
     assert.equal(parseDatabaseId(rawId), null, `expected ${rawId} to be rejected`);
   }
 });
 
-test("decideCourseAccess asks a signed-out visitor to sign in", () => {
+test("decideCourseAccess asks the visitor to sign in when they are signed out", () => {
   assert.deepEqual(decideCourseAccess(null, null), {
     allowed: false,
     status: 401,
@@ -69,7 +69,7 @@ test("decideCourseAccess asks a signed-out visitor to sign in", () => {
   });
 });
 
-test("decideCourseAccess forbids a signed-in user who is not a member", () => {
+test("decideCourseAccess forbids the user when they are signed in but not a member", () => {
   assert.deepEqual(decideCourseAccess(signedInUser, null), {
     allowed: false,
     status: 403,
@@ -77,7 +77,7 @@ test("decideCourseAccess forbids a signed-in user who is not a member", () => {
   });
 });
 
-test("decideCourseAccess allows a member and returns their membership", () => {
+test("decideCourseAccess returns the membership when the user is a member", () => {
   const access = decideCourseAccess(signedInUser, student);
 
   assert.equal(access.allowed, true);
@@ -94,7 +94,7 @@ test("checkCourseAccess returns 401 without looking up memberships when signed o
   assert.deepEqual(dependencies.membershipLookups, []);
 });
 
-test("checkCourseAccess returns 403 for a course the user does not belong to", async () => {
+test("checkCourseAccess returns 403 when the user does not belong to the course", async () => {
   const dependencies = fakeDependencies({ user: signedInUser, memberships: { "3:7": student } });
 
   const access = await checkCourseAccess("8", dependencies);
@@ -103,7 +103,7 @@ test("checkCourseAccess returns 403 for a course the user does not belong to", a
   assert.deepEqual(dependencies.membershipLookups, [{ userId: 3, courseId: 8 }]);
 });
 
-test("checkCourseAccess allows a member of the course", async () => {
+test("checkCourseAccess allows the user when they are a member of the course", async () => {
   const dependencies = fakeDependencies({ user: signedInUser, memberships: { "3:7": teacher } });
 
   const access = await checkCourseAccess("7", dependencies);
@@ -112,7 +112,7 @@ test("checkCourseAccess allows a member of the course", async () => {
   assert.equal(access.membership.role, "teacher");
 });
 
-test("checkCourseAccess returns 403 for a malformed id without querying", async () => {
+test("checkCourseAccess returns 403 without querying when the id is malformed", async () => {
   const dependencies = fakeDependencies({ user: signedInUser });
 
   const access = await checkCourseAccess("7 OR 1=1", dependencies);
@@ -121,13 +121,13 @@ test("checkCourseAccess returns 403 for a malformed id without querying", async 
   assert.deepEqual(dependencies.membershipLookups, []);
 });
 
-test("pageActionForAccess shows, redirects to sign-in or forbids", () => {
+test("pageActionForAccess shows, redirects to sign-in or forbids when given each access decision", () => {
   assert.equal(pageActionForAccess(decideCourseAccess(signedInUser, student)), "show");
   assert.equal(pageActionForAccess(decideCourseAccess(null, null)), "sign_in");
   assert.equal(pageActionForAccess(decideCourseAccess(signedInUser, null)), "forbidden");
 });
 
-test("accessDeniedResponse carries the status and a clear message", async () => {
+test("accessDeniedResponse carries the status and a clear message when access is denied", async () => {
   const response = accessDeniedResponse(decideCourseAccess(signedInUser, null));
 
   assert.equal(response.status, 403);
@@ -148,7 +148,7 @@ function fakeLectureDependencies({ user, lecturesByMember = {} }) {
   };
 }
 
-test("decideLectureAccess asks a signed-out visitor to sign in", () => {
+test("decideLectureAccess asks the visitor to sign in when they are signed out", () => {
   assert.deepEqual(decideLectureAccess(null, null), {
     allowed: false,
     status: 401,
@@ -188,7 +188,7 @@ test("checkLectureAccess returns 403 when the lecture belongs to another course"
   assert.deepEqual(dependencies.lectureLookups, [{ userId: 3, lectureId: 12 }]);
 });
 
-test("checkLectureAccess returns 403 for a malformed id without querying", async () => {
+test("checkLectureAccess returns 403 without querying when the id is malformed", async () => {
   const dependencies = fakeLectureDependencies({ user: signedInUser });
 
   const access = await checkLectureAccess("../12", dependencies);
@@ -197,7 +197,7 @@ test("checkLectureAccess returns 403 for a malformed id without querying", async
   assert.deepEqual(dependencies.lectureLookups, []);
 });
 
-test("checkLectureAccess allows a member and returns the lecture and membership", async () => {
+test("checkLectureAccess returns the lecture and membership when the user is a member", async () => {
   const dependencies = fakeLectureDependencies({
     user: signedInUser,
     lecturesByMember: { "3:12": { lecture: scheduling, membership: student } },

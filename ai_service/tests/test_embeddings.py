@@ -36,7 +36,9 @@ def test_embed_passages_adds_the_passage_prefix_and_encodes_in_batches() -> None
 
     model = EmbeddingModel("fake", 2, encode, "query: ", "passage: ")
 
-    vectors = embed_passages(model, [f"chunk {n}" for n in range(5)], lambda: False, batch_size=2)
+    vectors = embed_passages(
+        model, [f"chunk {number}" for number in range(5)], lambda: False, batch_size=2
+    )
 
     assert batch_sizes == [2, 2, 1]
     assert len(vectors) == 5

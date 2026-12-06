@@ -7,10 +7,10 @@ import psycopg
 
 from ai_service.chunk_store import bump_course_index_version, load_segments, replace_chunks
 from ai_service.chunking import ChunkConfig, chunk_segments, parse_chunk_configs
-from ai_service.embeddings import EmbeddingModel, check_dimensions, embed_passages
+from ai_service.embeddings import EmbeddingModel, embed_passages
 from ai_service.index_lectures import CourseNotFoundError, transcribed_lecture_ids
 from ai_service.lectures import load_lecture
-from ai_service.search_models import load_embedding_model
+from ai_service.search_models import load_checked_embedding_model
 from ai_service.settings import (
     EmbeddingSettings,
     SettingsError,
@@ -61,9 +61,7 @@ def build_course_chunks(
 def checked_model_loader(embedding: EmbeddingSettings) -> Callable[[], EmbeddingModel]:
     def load_model() -> EmbeddingModel:
         print_progress(f"loading {embedding.model}")
-        model = load_embedding_model(embedding.model)
-        check_dimensions(model, embedding.dimensions)
-        return model
+        return load_checked_embedding_model(embedding.model, embedding.dimensions)
 
     return load_model
 

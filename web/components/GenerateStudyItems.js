@@ -4,16 +4,19 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import styles from "./StudyReview.module.css";
 import ui from "./ui.module.css";
-import useReviewAction from "./useReviewAction.js";
+import useJsonAction from "./useJsonAction.js";
 
 export default function GenerateStudyItems({ lectureId, isSearchable }) {
   const router = useRouter();
   const [sharingConfirmed, setSharingConfirmed] = useState(false);
   const [queued, setQueued] = useState(false);
-  const { busy, error, run } = useReviewAction();
+  const { busy, error, run } = useJsonAction("Generation was not queued. Please try again.");
 
   async function generate(event) {
     event.preventDefault();
+    if (busy) {
+      return;
+    }
     const body = { confirmTranscriptSharing: sharingConfirmed };
     setQueued(await run(`/api/lectures/${lectureId}/generate`, "POST", body));
   }
@@ -38,7 +41,12 @@ export default function GenerateStudyItems({ lectureId, isSearchable }) {
         The lecturer agreed to sending this transcript to the AI provider.
       </label>
       <div className={styles.actions}>
-        <button type="submit" className={ui.button} disabled={busy || !sharingConfirmed}>
+        <button
+          type="submit"
+          className={ui.button}
+          disabled={!sharingConfirmed}
+          aria-disabled={busy}
+        >
           Generate notes and quiz
         </button>
         <button type="button" className={ui.secondaryButton} onClick={() => router.refresh()}>

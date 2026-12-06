@@ -9,7 +9,9 @@ export default function ReviewItemHeader({ status, edited, momentHref, momentLab
         {status === "approved" ? "Approved" : "Draft"}
       </span>
       {edited && <span className={ui.badge}>Edited by a teacher</span>}
-      <Link href={momentHref}>{momentLabel}</Link>
+      <Link href={momentHref} className={ui.tapLink}>
+        {momentLabel}
+      </Link>
     </p>
   );
 }

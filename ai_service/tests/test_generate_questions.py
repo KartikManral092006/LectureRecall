@@ -144,7 +144,7 @@ def test_generation_leaves_chunks_for_the_next_run_when_the_reply_is_not_json(
     assert not (tmp_path / GENERATED_FILE_NAME).exists()
     assert (summary.unreadable_replies, summary.chunks_left) == (1, 7)
     calls = read_lines(tmp_path / CALL_LOG_FILE_NAME)
-    assert calls[0]["error"].startswith("the reply is not JSON")
+    assert calls[0]["error"].startswith("The reply is not valid JSON")
     assert calls[0]["input_tokens"] == 1000
 
 

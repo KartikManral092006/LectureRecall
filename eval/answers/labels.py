@@ -1,5 +1,4 @@
 import csv
-import hashlib
 import random
 import re
 from collections.abc import Sequence
@@ -10,6 +9,7 @@ from ai_service.answer_prompt import clock_time
 from ai_service.search import ChunkDetails
 from eval.answers.answer_run import EvaluatedAnswer, judge_case
 from eval.answers.judge import JUDGE_CRITERIA, CitedExcerpt, JudgeCase
+from eval.records import text_sha256
 
 DEFAULT_LABELS_PATH = Path("eval/data/labels/dev-answers.csv")
 LABELING_SAMPLE_SIZE = 50
@@ -41,10 +41,6 @@ class LabeledAnswer:
     labels: dict[str, int]
 
 
-def answer_sha256(answer_text: str) -> str:
-    return hashlib.sha256(answer_text.encode("utf-8")).hexdigest()
-
-
 def excerpts_path_for(sheet_path: Path) -> Path:
     return sheet_path.with_name(f"{sheet_path.stem}-excerpts.md")
 
@@ -72,7 +68,7 @@ def sheet_row(answer: EvaluatedAnswer) -> list[str]:
         answer.question.text,
         answer_text,
         citations_cell(answer),
-        answer_sha256(answer_text),
+        text_sha256(answer_text),
         *["" for _ in JUDGE_CRITERIA],
         "",
     ]
@@ -111,10 +107,8 @@ def excerpt_lines(excerpt: CitedExcerpt) -> list[str]:
     ]
 
 
-def case_lines(question_id: str, case: JudgeCase) -> list[str]:
+def case_body_lines(case: JudgeCase) -> list[str]:
     lines = [
-        f"## {question_id}",
-        "",
         f"Question: {case.question}",
         "",
         f"Answer: {case.answer_text}",
@@ -125,6 +119,10 @@ def case_lines(question_id: str, case: JudgeCase) -> list[str]:
     for excerpt in case.excerpts:
         lines += excerpt_lines(excerpt)
     return lines
+
+
+def case_lines(question_id: str, case: JudgeCase) -> list[str]:
+    return [f"## {question_id}", "", *case_body_lines(case)]
 
 
 def write_excerpts(path: Path, answers: Sequence[EvaluatedAnswer]) -> None:
@@ -160,7 +158,7 @@ def label_problems(place: str, row: dict[str, str]) -> list[str]:
 
 def row_problems(place: str, row: dict[str, str]) -> list[str]:
     problems = label_problems(place, row)
-    if answer_sha256(row["answer"]) != row["answer_sha256"].strip():
+    if text_sha256(row["answer"]) != row["answer_sha256"].strip():
         problems.append(
             f"{place}: the answer text differs from the one the sheet was written with. The "
             "judge must see the answer you labeled, so undo the change."
@@ -184,7 +182,17 @@ def labeled_answer(line_number: int, row: dict[str, str]) -> LabeledAnswer:
     )
 
 
-def read_sheet_rows(path: Path) -> list[dict[str, str]]:
+def rows_with_first_line_numbers(reader: csv.DictReader) -> list[tuple[int, dict[str, str]]]:
+    rows: list[tuple[int, dict[str, str]]] = []
+    last_line_read = reader.line_num
+    for row in reader:
+        cells = {column: row.get(column) or "" for column in LABEL_COLUMNS}
+        rows.append((last_line_read + 1, cells))
+        last_line_read = reader.line_num
+    return rows
+
+
+def read_sheet_rows(path: Path) -> list[tuple[int, dict[str, str]]]:
     if not path.exists():
         raise LabelingError([f"{path} does not exist. Write it with: python -m eval.answers.run"])
     with path.open(encoding="utf-8-sig", newline="") as handle:
@@ -193,14 +201,14 @@ def read_sheet_rows(path: Path) -> list[dict[str, str]]:
             raise LabelingError(
                 [f"{path} must have exactly this header: {','.join(LABEL_COLUMNS)}"]
             )
-        return [{column: row.get(column) or "" for column in LABEL_COLUMNS} for row in reader]
+        return rows_with_first_line_numbers(reader)
 
 
 def read_labels(path: Path) -> list[LabeledAnswer]:
     rows = read_sheet_rows(path)
     problems: list[str] = [] if rows else [f"{path} has no answers to label"]
     seen_ids: set[str] = set()
-    for line_number, row in enumerate(rows, start=2):
+    for line_number, row in rows:
         place = f"{path.name} line {line_number} ({row['question_id']})"
         problems += row_problems(place, row)
         if row["question_id"] in seen_ids:
@@ -208,7 +216,7 @@ def read_labels(path: Path) -> list[LabeledAnswer]:
         seen_ids.add(row["question_id"])
     if problems:
         raise LabelingError(problems)
-    return [labeled_answer(line_number, row) for line_number, row in enumerate(rows, start=2)]
+    return [labeled_answer(line_number, row) for line_number, row in rows]
 
 
 def labeled_judge_case(labeled: LabeledAnswer, chunks: dict[int, ChunkDetails]) -> JudgeCase:

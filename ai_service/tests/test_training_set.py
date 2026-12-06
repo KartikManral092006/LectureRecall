@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,15 @@ from ai_service.training.build_training_set import (
 from ai_service.training.generate_questions import CALL_LOG_FILE_NAME, GENERATED_FILE_NAME
 from ai_service.training.leakage import LeakageConfig, SyntheticPair
 from ai_service.training.train_embeddings import TrainingDataError as TrainerDataError
-from ai_service.training.train_embeddings import read_training_pairs
+from ai_service.training.train_embeddings import (
+    check_base_model,
+    read_training_pairs,
+    warmup_share,
+)
 from ai_service.training.training_set import (
     TrainingDataError,
+    check_one_chunk_config,
+    read_call_totals,
     split_by_chunk,
     training_row,
 )
@@ -29,7 +36,12 @@ QUESTIONS_HEADER = "question_id,question,course,lecture,start_seconds,end_second
 def pairs_for_chunks(chunk_count: int) -> list[SyntheticPair]:
     return [
         SyntheticPair(
-            f"question {number} about chunk {chunk_id}", language, chunk_id, 1, chunk_id, ""
+            f"question {number} about chunk {chunk_id}",
+            language,
+            chunk_id,
+            1,
+            chunk_id,
+            f"passage of chunk {chunk_id}",
         )
         for chunk_id in range(1, chunk_count + 1)
         for number, language in enumerate(("english", "hinglish", "hindi"))
@@ -187,3 +199,60 @@ def test_training_script_rejects_a_pair_without_a_positive(tmp_path: Path) -> No
 
     with pytest.raises(TrainerDataError, match="line 1 needs text in both anchor and positive"):
         read_training_pairs(path)
+
+
+def test_read_call_totals_adds_up_every_logged_call(tmp_path: Path) -> None:
+    calls = tmp_path / "calls.jsonl"
+    calls.write_text(
+        '{"error": null, "input_tokens": 100, "output_tokens": 20, "cost_usd": "0.001"}\n'
+        '{"error": "429", "input_tokens": 0, "output_tokens": 0, "cost_usd": "0"}\n',
+        encoding="utf-8",
+    )
+
+    totals = read_call_totals(calls)
+
+    assert (totals.calls, totals.failed_calls, totals.input_tokens) == (2, 1, 100)
+    assert str(totals.cost_usd) == "0.001"
+
+
+def test_read_call_totals_names_the_line_when_a_call_record_was_cut_off(tmp_path: Path) -> None:
+    calls = tmp_path / "calls.jsonl"
+    calls.write_text(
+        '{"error": null, "input_tokens": 100, "output_tokens": 20, "cost_usd": "0.001"}\n'
+        '{"error": null, "input_tok',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(TrainingDataError, match="line 2 is not valid JSON"):
+        read_call_totals(calls)
+
+
+def test_warmup_share_accepts_zero_and_refuses_one_or_more() -> None:
+    assert warmup_share("0") == 0.0
+    assert warmup_share("0.1") == 0.1
+    with pytest.raises(argparse.ArgumentTypeError):
+        warmup_share("1")
+
+
+def test_split_refuses_a_passage_that_appears_under_two_chunk_ids() -> None:
+    pairs = pairs_for_chunks(6)
+    repeated = SyntheticPair("an old question", "english", 99, 1, 99, "passage of chunk 2")
+
+    with pytest.raises(TrainingDataError, match=r"chunks \[2, 99\]"):
+        split_by_chunk([*pairs, repeated], 0.2, seed=7)
+
+
+def test_check_one_chunk_config_refuses_records_from_two_chunk_configs() -> None:
+    records = [{"chunk_config": "45s_overlap5s"}, {"chunk_config": "30s_overlap5s"}]
+
+    with pytest.raises(TrainingDataError, match="mixes chunk configs"):
+        check_one_chunk_config(records)
+
+
+def test_check_base_model_refuses_a_training_set_made_for_another_model() -> None:
+    manifest = {"base_model": "intfloat/multilingual-e5-base"}
+
+    check_base_model(manifest, "intfloat/multilingual-e5-base")
+    check_base_model(None, "any/model")
+    with pytest.raises(TrainerDataError, match="Use --base-model intfloat/multilingual-e5-base"):
+        check_base_model(manifest, "intfloat/multilingual-e5-small")

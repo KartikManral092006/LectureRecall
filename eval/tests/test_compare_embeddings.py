@@ -21,6 +21,7 @@ from ai_service.training.train_embeddings import (
 )
 from ai_service.transcript_store import insert_segments
 from ai_service.transcription import TranscriptSegment
+from eval.readme_results import fine_tuning_rows
 from eval.retrieval.build_chunks import build_course_chunks
 from eval.retrieval.compare_embeddings import (
     ComparisonRequest,
@@ -164,6 +165,9 @@ def test_comparison_scores_both_models_in_each_mode_on_the_dev_questions_only(
     assert "query: semaphore counter kya hai" in compared_course.fine_tuned.encoded_texts
     every_query = compared_course.base.encoded_texts + compared_course.fine_tuned.encoded_texts
     assert not any("mutex critical section" in text for text in every_query)
+    readme_table = "\n".join(fine_tuning_rows(results))
+    assert "| base: fake-embedder |" in readme_table
+    assert f"| fine-tuned: {compared_course.fine_tuned_name} |" in readme_table
 
 
 def test_comparison_of_an_identical_model_shows_no_difference(

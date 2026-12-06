@@ -4,7 +4,18 @@ from dataclasses import dataclass
 NOT_COVERED_REPLY = "NOT_COVERED"
 CITATION_PATTERN = re.compile(r"\[(\d+)\]")
 LEADING_CITATIONS_PATTERN = re.compile(r"^\s*(\[\d+\]\s*)+")
-SENTENCE_END_PATTERN = re.compile(r"[?!।\n]|\.(?!\d)|(?<!\d)\.")
+QUESTION_MARK_EXCLAMATION_DANDA_OR_LINE_BREAK = r"[?!।\n]"
+FULL_STOP_NOT_BEFORE_A_DIGIT = r"\.(?!\d)"
+FULL_STOP_NOT_AFTER_A_DIGIT = r"(?<!\d)\."
+SENTENCE_END_PATTERN = re.compile(
+    "|".join(
+        [
+            QUESTION_MARK_EXCLAMATION_DANDA_OR_LINE_BREAK,
+            FULL_STOP_NOT_BEFORE_A_DIGIT,
+            FULL_STOP_NOT_AFTER_A_DIGIT,
+        ]
+    )
+)
 
 
 @dataclass(frozen=True)

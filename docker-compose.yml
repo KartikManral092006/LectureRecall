@@ -4,6 +4,7 @@ x-ai-service: &ai-service
   build:
     context: ./ai_service
   image: lecturerecall-ai:dev
+  restart: unless-stopped
   env_file: .env
   environment:
     DATABASE_URL: postgresql://lecturerecall:lecturerecall@postgres:5432/lecturerecall
@@ -22,6 +23,7 @@ x-ai-service: &ai-service
 services:
   postgres:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     environment:
       POSTGRES_USER: lecturerecall
       POSTGRES_PASSWORD: lecturerecall

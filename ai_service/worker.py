@@ -20,10 +20,10 @@ from ai_service.job_queue import (
     release_stale_jobs,
     requeue_after_stop,
 )
-from ai_service.llm import GroqClient, LLMClient
+from ai_service.llm import llm_client_for
 from ai_service.programs import run_program
 from ai_service.search_models import load_embedding_model
-from ai_service.settings import WorkerSettings, load_worker_settings
+from ai_service.settings import load_worker_settings
 from ai_service.transcribe_job import run_transcribe
 from ai_service.transcription import StopRequestedError, load_whisper_model
 
@@ -99,12 +99,6 @@ def take_next_job(connection: psycopg.Connection, job_kinds: tuple[str, ...]) ->
     return claim_next_job(connection, job_kinds)
 
 
-def llm_client_for(settings: WorkerSettings) -> LLMClient | None:
-    if settings.llm is None:
-        return None
-    return GroqClient(api_key=settings.llm.api_key, model=settings.llm.model)
-
-
 def run_until_stopped(context: JobContext, idle_wait_seconds: float = IDLE_WAIT_SECONDS) -> None:
     while not context.stop_requested.is_set():
         job = take_next_job(context.connection, context.settings.job_kinds)
@@ -136,7 +130,7 @@ def main() -> None:
             load_speech_model=load_cached_speech_model,
             load_embedding_model=load_cached_embedding_model,
             run_program=run_program,
-            llm=llm_client_for(settings),
+            llm=llm_client_for(settings.llm),
         )
         run_until_stopped(context)
     logger.info("worker stopped")

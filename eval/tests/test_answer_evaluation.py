@@ -28,6 +28,7 @@ from eval.answers.run import AnswerEvaluationRequest, AnswerEvaluationTools, eva
 from eval.answers.validate_judge import ValidationRequest, ValidationTools, validate_judge
 from eval.final import FinalJudge, final_run
 from eval.final import main as final_main
+from eval.readme_results import answer_lines
 from eval.retrieval.build_chunks import build_course_chunks
 from eval.retrieval.experiment import SearchModels
 
@@ -326,6 +327,9 @@ def test_the_final_run_scores_the_test_set_with_the_validated_judge(
     assert "**This is the final test result**" in summary
     assert "Cohen's kappa: faithful 0.80" in summary
     assert "| every criterion | 100.0% |" in summary
+    readme_table = "\n".join(answer_lines(run_folder.parent))
+    assert "| judge scored 1 on every criterion | 100.0% |" in readme_table
+    assert f"| average cost per question | ${expected_cost} |" in readme_table
 
 
 def test_the_final_command_refuses_to_use_the_test_set_twice(

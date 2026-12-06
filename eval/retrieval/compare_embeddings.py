@@ -14,10 +14,9 @@ import psycopg
 from ai_service.answers import AnswerConfig
 from ai_service.chunking import DEFAULT_CHUNK_CONFIG, ChunkConfig, parse_chunk_config
 from ai_service.embed_chunks import checked_model_name, chunks_missing_embeddings
-from ai_service.embeddings import EmbeddingModel, check_dimensions
+from ai_service.embeddings import EmbeddingModel
 from ai_service.reranking import Reranker
-from ai_service.search import SEARCH_MODES
-from ai_service.search_models import load_embedding_model, load_reranker
+from ai_service.search_models import load_reranker
 from ai_service.settings import SettingsError
 from eval.records import git_state, print_progress
 from eval.retrieval.database import CourseLectures
@@ -29,6 +28,7 @@ from eval.retrieval.run import (
     EvaluationSettings,
     courses_of,
     environment_description,
+    parse_modes,
     read_evaluation_settings,
 )
 from eval.retrieval.validate import DEFAULT_QUESTIONS_FOLDER, print_problems, validate_question_sets
@@ -145,25 +145,16 @@ def compare_embeddings(
 def model_tools(settings: EvaluationSettings) -> ComparisonTools:
     def load_checked_embedding_model(model_name: str) -> EmbeddingModel:
         print_progress(f"loading {model_name}")
-        model = load_embedding_model(model_name)
         try:
-            check_dimensions(model, settings.embedding.dimensions)
+            return load_checked_embedding_model(model_name, settings.embedding.dimensions)
         except ValueError as error:
             raise RetrievalDataError([str(error)]) from error
-        return model
 
     def load_settings_reranker() -> Reranker:
         print_progress(f"loading {settings.reranker_model}")
         return load_reranker(settings.reranker_model)
 
     return ComparisonTools(load_checked_embedding_model, load_settings_reranker, print_progress)
-
-
-def parse_modes(modes: str) -> list[str]:
-    names = [mode.strip() for mode in modes.split(",") if mode.strip()]
-    if not names or any(name not in SEARCH_MODES for name in names):
-        raise ValueError(f"--modes must list some of: {', '.join(SEARCH_MODES)}")
-    return names
 
 
 def parse_arguments(arguments: list[str]) -> argparse.Namespace:

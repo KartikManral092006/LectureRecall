@@ -3,7 +3,9 @@ import { test } from "node:test";
 import {
   addCourseMember,
   findMembership,
+  listCoursesForUser,
   normalizeCourseCode,
+  normalizeCourseTitle,
   normalizeEmail,
   normalizeRole,
   placeholderNameFromEmail,
@@ -57,33 +59,33 @@ class FakeCourseDatabase {
 
 const operatingSystems = { id: 1, code: "CS-OS", title: "Operating Systems" };
 
-test("normalizeCourseCode trims and upper-cases a valid code", () => {
+test("normalizeCourseCode trims and upper-cases the code when it is valid", () => {
   assert.equal(normalizeCourseCode("  cs-os-2026 "), "CS-OS-2026");
 });
 
-test("normalizeCourseCode rejects codes with spaces or symbols", () => {
+test("normalizeCourseCode rejects the code when it has spaces or symbols", () => {
   for (const rawCode of ["CS OS", "CS_OS", "-CS", "C", "", undefined]) {
     assert.throws(() => normalizeCourseCode(rawCode), /not valid/, `for ${rawCode}`);
   }
 });
 
-test("normalizeEmail trims and lower-cases a valid address", () => {
+test("normalizeEmail trims and lower-cases the address when it is valid", () => {
   assert.equal(normalizeEmail("  Asha.K@Example.COM "), "asha.k@example.com");
 });
 
-test("normalizeEmail rejects text that is not an email address", () => {
+test("normalizeEmail rejects the text when it is not an email address", () => {
   for (const rawEmail of ["asha", "asha@", "@example.com", "asha @example.com", ""]) {
     assert.throws(() => normalizeEmail(rawEmail), /not a valid email/, `for ${rawEmail}`);
   }
 });
 
-test("normalizeRole accepts student and teacher only", () => {
+test("normalizeRole accepts the role only when it is student or teacher", () => {
   assert.equal(normalizeRole(" Teacher "), "teacher");
   assert.equal(normalizeRole("student"), "student");
   assert.throws(() => normalizeRole("admin"), /Role must be one of: student, teacher/);
 });
 
-test("placeholderNameFromEmail uses the part before the at sign", () => {
+test("placeholderNameFromEmail uses the part before the at sign when given an email", () => {
   assert.equal(placeholderNameFromEmail("asha.k@example.com"), "asha.k");
 });
 
@@ -101,7 +103,7 @@ test("addCourseMember creates a verified user when the email is new", async () =
   assert.deepEqual(database.memberships, [{ courseId: 1, userId: 1, role: "student" }]);
 });
 
-test("addCourseMember reuses an existing user and updates their role", async () => {
+test("addCourseMember reuses the user and updates their role when the email exists", async () => {
   const database = new FakeCourseDatabase({
     courses: [operatingSystems],
     users: [{ id: 5, name: "Ravi", email: "ravi@example.com" }],
@@ -119,7 +121,7 @@ test("addCourseMember reuses an existing user and updates their role", async () 
   assert.deepEqual(database.memberships, [{ courseId: 1, userId: 5, role: "teacher" }]);
 });
 
-test("addCourseMember refuses a course that does not exist", async () => {
+test("addCourseMember refuses when the course does not exist", async () => {
   const database = new FakeCourseDatabase();
 
   await assert.rejects(
@@ -128,7 +130,7 @@ test("addCourseMember refuses a course that does not exist", async () => {
   );
 });
 
-test("findMembership returns the course and role for a member", async () => {
+test("findMembership returns the course and role when the user is a member", async () => {
   const database = new FakeCourseDatabase({
     courses: [operatingSystems],
     memberships: [{ courseId: 1, userId: 5, role: "student" }],
@@ -142,8 +144,38 @@ test("findMembership returns the course and role for a member", async () => {
   });
 });
 
-test("findMembership returns null for someone who is not a member", async () => {
+test("findMembership returns null when the user is not a member", async () => {
   const database = new FakeCourseDatabase({ courses: [operatingSystems] });
 
   assert.equal(await findMembership(database, 9, 1), null);
+});
+
+test("normalizeCourseTitle trims the title and refuses it when it is empty", () => {
+  assert.equal(normalizeCourseTitle("  Operating Systems "), "Operating Systems");
+  assert.throws(() => normalizeCourseTitle("   "), /must not be empty/);
+  assert.throws(() => normalizeCourseTitle(undefined), /must not be empty/);
+});
+
+test("listCoursesForUser returns the user's courses with their role when they are a member", async () => {
+  const queries = [];
+  const database = {
+    async query(sql, parameters) {
+      queries.push({ sql, parameters });
+      return {
+        rows: [
+          { course_id: 4, code: "CS-DB-2026", title: "Databases", role: "teacher" },
+          { course_id: 7, code: "CS-OS-2026", title: "Operating Systems", role: "student" },
+        ],
+      };
+    },
+  };
+
+  const courses = await listCoursesForUser(database, 12);
+
+  assert.deepEqual(queries[0].parameters, [12]);
+  assert.match(queries[0].sql, /WHERE course_members\.user_id = \$1/);
+  assert.deepEqual(courses, [
+    { courseId: 4, code: "CS-DB-2026", title: "Databases", role: "teacher" },
+    { courseId: 7, code: "CS-OS-2026", title: "Operating Systems", role: "student" },
+  ]);
 });

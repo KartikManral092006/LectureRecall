@@ -1,254 +1,150 @@
 # LectureRecall
 
-Search a course's recorded lectures and ask questions in English, Hindi or Hinglish. Every answer
-cites the lecture moment it came from, and clicking a citation plays the video from that point.
-Transcription, retrieval and answers are each measured with their own evaluation.
+LectureRecall lets students search a course's recorded lectures and ask questions in English,
+Hindi or Hinglish, and every answer cites the lecture moment it came from ("Lecture 12, 14:32"),
+which plays the video from that point. It is built for the moment a student remembers that a
+lecture explained something but not where, and it answers only from the course's own lectures,
+saying so when they do not cover a question. Transcription, search and answers each have their own
+evaluation, and teachers approve generated notes and quizzes before students see them. It is a
+student portfolio project, piloted with one class.
 
-**Status:** Phase 7. Imported lectures are transcribed with faster-whisper by a background
-worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
-the video: the line being spoken is highlighted, and clicking a line jumps there. Transcripts are
-split into chunks of about 45 seconds and indexed for keyword (BM25 on romanized text, so
-"ek saath" finds "एक साथ"), vector (multilingual-e5-base), hybrid and reranked search. The course
-page has an "Ask a question" box: the question is searched, and if the best match is too weak the
-answer is "not covered in these lectures" without calling the LLM; otherwise the top excerpts go
-to an LLM (Groq, `openai/gpt-oss-120b`) that may only use them and must cite one for every
-sentence. Each citation is a chip like "Lecture 12, 14:32" that plays the lecture from there.
-Answers without valid citations, over the daily limits or while the LLM is unavailable fall back
-to search results. Teachers can generate study notes and a practice quiz for each lecture; every
-note point and question cites the lecture moment it came from, and students see an item only
-after a teacher has approved it. Two evaluations are built: transcription models on hand-transcribed clips
-(Phase 2B) and search modes and chunk sizes on real student questions (Phase 3B), plus a script
-that tunes the refusal threshold on the dev questions, a comparison of the base and a fine-tuned
-embedding model (Phase 5), and an answer evaluation with an LLM judge checked against the owner's
-own labels, ending in one final test run (Phase 6). Their results will appear here once they have
-run on real data.
+## Architecture
+
+```mermaid
+flowchart LR
+    browser["Browser<br/>phone or laptop"] --> web["Web app<br/>Next.js"]
+    web -- "Google sign-in" --> google["Google"]
+    web --> database[("PostgreSQL<br/>with pgvector")]
+    web -- "streams videos,<br/>members only" --> storage[("storage/<br/>videos and audio")]
+    web -- "internal token" --> api["AI service: ai_api<br/>FastAPI, private network"]
+    api -- "keyword and vector search" --> database
+    api -- "question and excerpts" --> llm["LLM provider<br/>Groq"]
+    worker["Worker: ai_worker<br/>jobs from the jobs table"] --> database
+    worker -- "extract audio,<br/>transcribe" --> storage
+    worker -- "notes and quizzes" --> llm
+    notebooks["GPU notebooks<br/>Colab or Kaggle"] -. "transcript JSON,<br/>fine-tuned model" .-> worker
+```
+
+- The browser only talks to the web app, which checks course membership on every page and route.
+- The AI service has no notion of users. Only the web app calls it, with a shared token, and it is
+  never exposed to the network.
+- The worker never serves HTTP: it takes jobs from a table in PostgreSQL (extract audio,
+  transcribe, chunk and embed, generate notes and quizzes) and saves its progress so a restart
+  resumes.
+- Long transcriptions and fine-tuning run on free GPU notebooks; their output is imported.
+
+[docs/walkthrough.md](docs/walkthrough.md) follows one lecture and one question through every
+part.
 
 ## Quick start
 
-Needs Docker Desktop, Node.js 22, ffmpeg (for `ffprobe`) and Python 3.11+ with
-[uv](https://docs.astral.sh/uv/).
+You need Docker Desktop, Node.js 22, ffmpeg (for `ffprobe`), a Google account, and a short lecture
+video you may share, saved as `samples/sample-lecture.mp4` (record the permission in
+[docs/permissions.md](docs/permissions.md)).
 
-```bash
-cp .env.example .env
-cp web/.env.example web/.env.local
-openssl rand -hex 32
-```
+1. Create a Google OAuth client: in the Google Cloud console, open APIs & Services, set up the
+   OAuth consent screen (External, add your email as a test user), then create an OAuth client ID
+   of type Web application with the redirect URI
+   `http://localhost:3000/api/auth/callback/google`.
 
-Put the generated value in `INTERNAL_API_TOKEN` in both `.env` and `web/.env.local`. Set
-`ASR_MODEL` in `.env` to a faster-whisper model (`tiny`, `base`, `small`, `medium`, `large-v3`,
-`turbo`, ...). It is downloaded into `models/` the first time the worker transcribes. The
-search models in `.env.example` (`EMBEDDING_MODEL`, 1.1 GB, and `RERANKER_MODEL`, 0.5 GB) are
-downloaded into `models/` the first time ai_api or the worker starts. Generate
-a second one with `openssl rand -base64 32` for `BETTER_AUTH_SECRET` in `web/.env.local`, and
-fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from a Google Cloud OAuth client
-(type: Web application, redirect URI `http://localhost:3000/api/auth/callback/google`).
+2. Create the settings files and their secrets:
 
-```bash
-docker compose up --build -d
-cd web
-npm install
-npm run migrate
-npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
-npm run add-member -- --course CS-OS-2026 --email you@example.com --role teacher
-npm run dev
-```
+   ```bash
+   cp .env.example .env
+   cp web/.env.example web/.env.local
+   token=$(openssl rand -hex 32)
+   sed -i.bak "s/^INTERNAL_API_TOKEN=.*/INTERNAL_API_TOKEN=$token/" .env web/.env.local
+   sed -i.bak "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" web/.env.local
+   rm .env.bak web/.env.local.bak
+   ```
 
-Open http://localhost:3000.
+   Then put your client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in
+   `web/.env.local`, and a faster-whisper model name in `ASR_MODEL` in `.env` (`tiny`, `base`,
+   `small`, `medium`, `large-v3`; the transcription evaluation below compares them).
 
-Import a lecture (only recordings listed in [docs/permissions.md](docs/permissions.md)):
+3. Start the services, create a course with you as its teacher, and import the sample:
 
-```bash
-npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
-```
+   ```bash
+   docker compose up --build -d
+   cd web
+   npm ci
+   npm run migrate
+   npm run create-course -- --code DEMO-2026 --title "Demo course"
+   npm run add-member -- --course DEMO-2026 --email you@example.com --role teacher
+   npm run import-lecture -- --course DEMO-2026 --number 1 --title "Sample lecture" --file ../samples/sample-lecture.mp4
+   npm run dev
+   ```
 
-The video is copied into `storage/` (never committed) and appears on the course page. Only
-`.mp4` and `.webm` are accepted; convert other formats first, for example
-`ffmpeg -i lecture.mkv -c copy lecture.mp4`.
+   Use your Google account's email in `add-member`.
 
-The worker then extracts the audio, transcribes it, and splits and indexes the transcript for
-search; follow it with `docker compose logs -f ai_worker`. Progress is saved every 10 minutes of
-audio, so stopping or restarting the worker does not start a lecture over. Lectures transcribed
-before search existed are indexed with
-`docker compose run --rm ai_worker python -m ai_service.index_lectures --course CS-OS-2026`.
+4. Open http://localhost:3000 and sign in with that Google account. The worker extracts the
+   audio, transcribes it and indexes it (`docker compose logs -f ai_worker` shows each step);
+   when the lecture shows as searchable, search the course or ask a question.
 
-Optional: a course glossary in `data/glossary/<COURSE-CODE>.txt`, one technical term per line,
-is given to Whisper as a hint (DECISIONS 025).
+The first `docker compose up --build` builds a 2.8 GB image, and the first start of ai_api
+downloads the two search models (about 1.1 GB and 0.5 GB) into `models/`. Without an LLM key,
+"Ask a question" shows search results instead of a generated answer;
+[docs/operations.md](docs/operations.md) explains how to add one, and everything else.
 
-### Transcribing on a free GPU
+<!-- results:start -->
+## Results
 
-If your laptop is too slow, set `WORKER_JOB_KINDS=extract_audio,chunk_and_embed` in `.env` and
-restart the worker (`docker compose up -d ai_worker`), so it extracts audio and indexes, but does
-not transcribe. Then follow
-[notebooks/transcribe_batch.ipynb](notebooks/transcribe_batch.ipynb) on Colab or Kaggle (only if
-[docs/permissions.md](docs/permissions.md) allows it) and import the JSON files it writes:
+Generated by `python -m eval.readme_results` from the files in `eval/results/`; no number here is typed by hand.
 
-```bash
-docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
-```
+### Transcription
 
-## Generated answers
+Not run yet. Command: `python -m eval.asr.run`
 
-Answers need an LLM key; without one, "Ask a question" shows search results only. Only set a key
-for courses whose teacher agreed in [docs/permissions.md](docs/permissions.md) that transcript
-excerpts may be sent to the LLM provider, because every question sends up to six excerpts to it.
+### Retrieval (final test result)
 
-Create a key at https://console.groq.com, put it in `LLM_API_KEY` in `.env` (never commit it), and
-restart ai_api with `docker compose up -d ai_api`. `.env.example` already names the model and its
-prices. `QUESTIONS_PER_USER_PER_DAY` and `QUESTIONS_GLOBAL_PER_DAY` limit generated answers per
-student and for everyone over the last 24 hours; keep the global one under your Groq plan's daily
-limits. Every answer is saved with its tokens, cost and latency.
+Not run yet. Command: `python -m eval.retrieval.final --mode <mode> --chunk-config <name>`
 
-To tune the refusal threshold, write `not_covered` questions into `eval/data/questions/dev.csv`
-too, then, from the repository root with `.env` loaded as in "Retrieval evaluation" below:
+### Embedding fine-tuning
 
-```bash
-python -m eval.answers.tune_refusal
-```
+Not run yet. Command: `python -m eval.retrieval.compare_embeddings --fine-tuned-model <path>`
 
-It searches only the dev questions (no LLM calls) and writes the suggested threshold to
-`eval/results/refusal/<UTC time>/summary.md`. Set it in `AnswerConfig` in `ai_service/answers.py`.
+### Answers (final test result)
 
-## Notes and quizzes
-
-A teacher of the course opens a lecture, clicks "Review notes and quiz", ticks that the lecturer
-agreed to sending the transcript to the AI provider ([docs/permissions.md](docs/permissions.md)
-must say so), and clicks "Generate notes and quiz". The lecture must be searchable first. The
-worker then writes drafts in the background:
-
-- notes: headings and key points, about six minutes of lecture per LLM call; a point is kept only
-  if every sentence cites a transcript excerpt it was given;
-- a quiz: 5 to 10 multiple-choice questions with exactly one correct option, no duplicate
-  options, a one-line explanation and a cited excerpt.
-
-The worker generates only when `LLM_API_KEY` is set in `.env`. After changing `.env` or the
-code, rebuild and restart it with `docker compose up --build -d ai_worker`. It pauses 20 seconds
-between LLM calls, and a notes job makes one call per eight chunks of the lecture, so check your
-Groq plan's daily limits before generating for many lectures.
-
-On the review page the teacher edits, approves or deletes each item. The page counts how many
-items were edited by a teacher, a simple measure of generation quality. Students see approved
-notes on the lecture page, where each point's timestamp plays the video from there, and approved
-questions on the lecture's quiz page, which shows the score at the end and links every question
-to the moment in the lecture that explains it.
-
-## Transcription evaluation
-
-Put hand-transcribed clips in `eval/data/asr/` as described in
-[eval/data/asr/README.md](eval/data/asr/README.md), then, from the repository root:
-
-```bash
-source .venv/bin/activate
-HF_HUB_DISABLE_XET=1 python -m eval.asr.run --glossary data/glossary/CS-OS-2026.txt
-```
-
-It compares `base`, `small` and `large-v3` (change with `--models`), each with and without the
-glossary prompt, and writes `eval/results/asr/<UTC time>/summary.md`. The first run downloads
-the models into `models/` before transcribing anything (`large-v3` is about 3 GB, so check free
-disk space first) and takes a while on a CPU.
-
-## Retrieval evaluation
-
-Write the questions in `eval/data/questions/dev.csv` and `test.csv` as described in
-[eval/data/questions/README.md](eval/data/questions/README.md), then, from the repository root:
-
-```bash
-source .venv/bin/activate
-set -a; . ./.env; set +a
-export HF_HOME=models/huggingface
-python -m eval.retrieval.validate --languages
-python -m eval.retrieval.build_chunks --course CS-OS-2026 --chunk-configs 30s_overlap5s,60s_overlap5s
-python -m eval.retrieval.run
-```
-
-`run` compares every search mode with 30, 45 and 60-second chunks on the dev questions and writes
-`eval/results/retrieval/<UTC time>/summary.md`. The test questions are used once, by
-`python -m eval.retrieval.final --mode <mode> --chunk-config <name>` with the configuration
-chosen from the dev results.
-
-## Embedding fine-tuning
-
-This trains the embedding model on synthetic student questions about the course's own lectures,
-then measures on the dev questions whether search gets better. Generating the questions sends
-every chunk to the LLM provider, and training uploads them to a free GPU notebook, so
-[docs/permissions.md](docs/permissions.md) must allow both. From the repository root, with `.env`
-loaded as in "Retrieval evaluation":
-
-```bash
-python -m ai_service.training.generate_questions --course CS-OS-2026
-python -m ai_service.training.build_training_set --course CS-OS-2026
-```
-
-`generate_questions` makes at most 20 LLM calls per run (`--max-calls`), five chunks per call,
-with 20 seconds between calls; run it again to continue, for example the next day if it stopped
-at the daily limit. `build_training_set` removes questions that match or are very similar to any
-dev or test question (`--similarity-threshold`, default 0.9), prints how many it removed by each
-rule, and writes `train.jsonl`, `validation.jsonl`, `manifest.json` and `leakage.md` to
-`data/training/CS-OS-2026/<UTC time>/`. Read `leakage.md` before training.
-
-Train with [notebooks/finetune_embeddings.ipynb](notebooks/finetune_embeddings.ipynb) on Colab
-or Kaggle and put the downloaded model folder in `models/finetuned/` (about 1.1 GB). Then embed
-the chunks with it, next to the base model's embeddings, and compare the two:
-
-```bash
-python -m ai_service.embed_chunks --course CS-OS-2026 --model models/finetuned/<name>
-python -m eval.retrieval.compare_embeddings --fine-tuned-model models/finetuned/<name>
-```
-
-The comparison uses only the dev questions, in vector and hybrid_rerank modes, and writes
-`eval/results/embeddings/<UTC time>/summary.md`. Re-indexing a lecture deletes its fine-tuned
-embeddings; run `embed_chunks` again afterwards.
-
-## Answer evaluation and the final test result
-
-These commands send lecture excerpts to the LLM provider, so [docs/permissions.md](docs/permissions.md)
-must allow it. Set `LLM_API_KEY`, `LLM_MODEL` and `JUDGE_MODEL` (`openai/gpt-oss-20b` in
-`.env.example`) in `.env`, then, from the repository root with `.env` loaded as in "Retrieval
-evaluation":
-
-```bash
-python -m eval.answers.run
-```
-
-It answers the dev questions exactly as the app would (without saving them as student answers)
-and writes search, refusal, cost and latency results to `eval/results/answers/<UTC time>/`. The
-first time, it also writes `eval/data/labels/dev-answers.csv`: up to 50 answered dev questions for
-you to label by hand, as described in [eval/data/labels/README.md](eval/data/labels/README.md).
-Label every row before you look at any judge score, then check the judge against your labels:
-
-```bash
-python -m eval.answers.validate_judge
-```
-
-It writes agreement and Cohen's kappa per criterion, and every disagreement, to
-`eval/results/judge/<UTC time>/summary.md`. When the configuration chosen on the dev set is in the
-code, run the test set once:
-
-```bash
-python -m eval.final --judge-validation eval/results/judge/<UTC time>
-```
-
-It writes `eval/results/final/<UTC time>/summary.md`, marked as the final test result: search
-metrics, refusal rates, answer quality from the validated judge, average cost per question and
-average latency. All three commands pause 20 seconds between LLM calls and make at most 100 calls
-per model per run (`--seconds-between-calls`, `--max-llm-calls`). Every reply is kept in
-`eval/cache/` (never committed), so when a run stops at a daily limit, the same command continues
-where it stopped.
-
-## Checks
-
-```bash
-uv venv --python 3.12
-source .venv/bin/activate
-uv pip install -r requirements-dev.txt
-docker compose up -d postgres
-pytest
-ruff check .
-ruff format --check .
-cd web && npm run lint && npm test && npm run build
-```
+Not run yet. Command: `python -m eval.final --judge-validation eval/results/judge/<UTC time>`
+<!-- results:end -->
 
 ## More
 
-- [DECISIONS.md](DECISIONS.md): what was decided and why
+- [docs/failure-analysis.md](docs/failure-analysis.md): what goes wrong and why, written by the
+  owner
 - [docs/walkthrough.md](docs/walkthrough.md): how data moves through the system
+- [DECISIONS.md](DECISIONS.md): every non-obvious decision, with the alternatives and trade-offs
+- [docs/operations.md](docs/operations.md): running every part, the evaluations and the checks
 - [docs/permissions.md](docs/permissions.md): which recordings may be used, and how
+- The privacy page (`/privacy` in the app): what is stored about students and how to ask for
+  deletion
+
+## Limitations
+
+- **Small scale.** One course, one class, and small question sets written by one person, so
+  differences of a few points between configurations may be noise. Each table says how many
+  questions it is based on.
+- **The judge is checked against one labeler.** Answer quality is scored by an LLM judge whose
+  agreement was measured against the owner's own labels only.
+- **Fine-tuning is measured on dev questions only.** The fine-tuned embedding model was trained on
+  synthetic questions and has not been run on the test set.
+- **Free-tier limits.** The LLM runs on a free plan with small daily limits. When they are
+  reached, or the provider is down, students get search results instead of answers.
+- **Transcription is slow on a CPU.** Long lectures need a GPU notebook and a manual import step.
+- **Code-mixed speech.** Hindi and Hinglish are matched through romanization and spelling rules
+  that do not cover every way people write the same word.
+- **Manual administration.** Courses, members and account deletion are command-line tasks; there
+  is no admin page.
+- **Accessibility was checked by automated tools.** Every page was checked at 360 px with axe-core
+  and a keyboard-only script, not with screen-reader users.
+- **One machine.** The services run with Docker Compose on one server, with no replicas or
+  automatic backups.
+
+## Future work
+
+- Measure on more courses and with questions from more students.
+- Have a second person label answers, to check the judge against more than one view.
+- Run the fine-tuned model once on the test set, if the dev results justify it.
+- Stream answers as they are written, to shorten the wait.
+- A small admin page for teachers to add students and see which questions went unanswered.
+- Test with screen-reader users.

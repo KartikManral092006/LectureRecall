@@ -62,9 +62,6 @@ export async function listGenerationJobs(database, lectureId) {
 }
 
 function generationRefusal(access, body) {
-  if (!access.allowed) {
-    return accessDeniedResponse(access);
-  }
   if (!canReviewNotesAndQuizzes(access.membership)) {
     return Response.json({ error: NOT_A_TEACHER_MESSAGE }, { status: 403 });
   }
@@ -85,11 +82,16 @@ export async function respondToGenerate({
   enqueueJobs,
 }) {
   const access = await checkLectureAccess(rawLectureId, { getCurrentUser, findLectureForMember });
-  const body = access.allowed ? await readJsonBody(request) : undefined;
-  const refusal = generationRefusal(access, body);
+  if (!access.allowed) {
+    return accessDeniedResponse(access);
+  }
+  const refusal = generationRefusal(access, await readJsonBody(request));
   if (refusal !== null) {
     return refusal;
   }
   const queuedKinds = await enqueueJobs(access.lecture.id);
-  return Response.json({ queuedKinds }, { status: 202 });
+  return Response.json(
+    { queuedKinds },
+    { status: 202, headers: { "cache-control": "private, no-store" } },
+  );
 }

@@ -14,7 +14,7 @@ from ai_service.answers import (
     UnknownCourseError,
     answer_question,
 )
-from ai_service.llm import GroqClient, LLMClient
+from ai_service.llm import LLMClient, llm_client_for
 from ai_service.search import SearchHit, SearchQuery, SearchTools, search
 from ai_service.search_models import load_search_tools
 from ai_service.settings import ApiSettings, load_api_settings
@@ -158,12 +158,6 @@ def create_app(
     return app
 
 
-def llm_client_for(settings: ApiSettings) -> LLMClient | None:
-    if settings.llm is None:
-        return None
-    return GroqClient(api_key=settings.llm.api_key, model=settings.llm.model)
-
-
 def create_app_from_environment() -> FastAPI:
     settings = load_api_settings()
-    return create_app(settings, load_search_tools(settings), llm_client_for(settings))
+    return create_app(settings, load_search_tools(settings), llm_client_for(settings.llm))

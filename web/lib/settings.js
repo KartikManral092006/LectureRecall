@@ -46,3 +46,11 @@ export function readAuthSettings(environment = process.env) {
     googleClientSecret: readRequiredSetting(environment, "GOOGLE_CLIENT_SECRET"),
   };
 }
+
+export function readPrivacyContactEmail(environment = process.env) {
+  const value = (environment.PRIVACY_CONTACT_EMAIL ?? "").trim();
+  if (!value || value.startsWith(PLACEHOLDER_PREFIX)) {
+    return null;
+  }
+  return value;
+}

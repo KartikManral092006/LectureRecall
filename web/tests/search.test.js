@@ -90,13 +90,13 @@ test("search route returns 403 without querying when the course id is malformed"
   assert.deepEqual(aiApiCalls, []);
 });
 
-test("search route checks membership before it reads the request body", async () => {
+test("search route checks membership before reading the body when a search arrives", async () => {
   const { response } = await respond({ user: null, body: "not json" });
 
   assert.equal(response.status, 401);
 });
 
-test("search route sends the checked course id, trimmed question and mode to the AI API", async () => {
+test("search route sends the checked course id, trimmed question and mode when a member searches", async () => {
   const { response, aiApiCalls } = await respond({
     body: { question: "  semaphore kya hai ", mode: "keyword", course_id: 99 },
   });
@@ -107,7 +107,7 @@ test("search route sends the checked course id, trimmed question and mode to the
   ]);
 });
 
-test("search route returns each hit with its lecture, a link at the whole second and a preview", async () => {
+test("search route returns each hit with its lecture, link and preview when the AI API answers", async () => {
   const { response } = await respond();
 
   const body = await response.json();
@@ -128,7 +128,7 @@ test("search route returns each hit with its lecture, a link at the whole second
   assert.equal(response.headers.get("cache-control"), "private, no-store");
 });
 
-test("search route rejects a body that is not JSON with 400", async () => {
+test("search route returns 400 when the body is not JSON", async () => {
   const { response, aiApiCalls } = await respond({ body: "question=semaphore" });
 
   assert.equal(response.status, 400);
@@ -136,7 +136,7 @@ test("search route rejects a body that is not JSON with 400", async () => {
   assert.deepEqual(aiApiCalls, []);
 });
 
-test("search route rejects an empty, too long or wrongly moded search with 400", async () => {
+test("search route returns 400 when the search is empty, too long or has an unknown mode", async () => {
   const cases = [
     [{ question: "   ", mode: "keyword" }, EMPTY_QUESTION_MESSAGE],
     [{ mode: "keyword" }, EMPTY_QUESTION_MESSAGE],
@@ -164,17 +164,17 @@ test("search route answers 502 with a plain message and logs the cause when the 
   assert.match(String(loggedErrors[0][1]), /ECONNREFUSED/);
 });
 
-test("previewText keeps a short text whole on one line", () => {
+test("previewText keeps the text whole on one line when it is short", () => {
   assert.equal(previewText("A  semaphore\nis a counter."), "A semaphore is a counter.");
 });
 
-test("previewText cuts a long text at a word boundary and adds an ellipsis", () => {
+test("previewText cuts at a word boundary and adds an ellipsis when the text is long", () => {
   const preview = previewText("one two three four five", 12);
 
   assert.equal(preview, "one two…");
 });
 
-test("callAiApiSearch sends the internal token and the JSON body to /search", async () => {
+test("callAiApiSearch sends the internal token and the JSON body to /search when called", async () => {
   const requests = [];
   const fetchFunction = async (url, options) => {
     requests.push({ url: String(url), options });

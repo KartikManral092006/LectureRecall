@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SIGN_IN_REQUIRED_MESSAGE } from "../lib/access.js";
 import {
+  ITEM_NOT_AVAILABLE_MESSAGE,
+  respondToReviewDelete,
+  respondToReviewUpdate,
+} from "../lib/study-review.js";
+import {
+  findNoteForTeacher,
+  findQuizQuestionForTeacher,
+  saveNoteEdit,
+  saveQuizQuestionEdit,
+} from "../lib/study-review-store.js";
+import {
   INVALID_BODY_MESSAGE,
   INVALID_CORRECT_OPTION_MESSAGE,
   INVALID_EXPLANATION_MESSAGE,
@@ -10,17 +21,10 @@ import {
   INVALID_POINT_MESSAGE,
   INVALID_QUESTION_MESSAGE,
   INVALID_STATUS_MESSAGE,
-  ITEM_NOT_AVAILABLE_MESSAGE,
   STATUS_AND_TEXT_MESSAGE,
-  findNoteForTeacher,
-  findQuizQuestionForTeacher,
   parseNoteUpdate,
   parseQuizQuestionUpdate,
-  respondToReviewDelete,
-  respondToReviewUpdate,
-  saveNoteEdit,
-  saveQuizQuestionEdit,
-} from "../lib/study-review.js";
+} from "../lib/study-review-updates.js";
 
 const teacher = { id: 3, name: "Asha", email: "asha@example.com" };
 const student = { id: 4, name: "Ravi", email: "ravi@example.com" };
@@ -169,7 +173,7 @@ function recordingDatabase(rows = []) {
   };
 }
 
-test("teacher lookups find an item only through a teacher membership of its course", async () => {
+test("teacher lookups find an item only when the user is a teacher of its course", async () => {
   for (const findItem of [findNoteForTeacher, findQuizQuestionForTeacher]) {
     const database = recordingDatabase([{ id: 40 }]);
 
@@ -187,7 +191,7 @@ test("teacher lookups return null when no row matches", async () => {
   assert.equal(await findQuizQuestionForTeacher(recordingDatabase(), 4, 40), null);
 });
 
-test("saving an edit records the editor only when the content changed", async () => {
+test("saving an edit sends SQL that sets edited_by only when a field changed", async () => {
   const noteDatabase = recordingDatabase();
   const quizDatabase = recordingDatabase();
   const quizFields = { question: "Q?", options: ["A", "B"], correctOption: 1, explanation: "B." };
@@ -201,7 +205,7 @@ test("saving an edit records the editor only when the content changed", async ()
   assert.match(quizDatabase.queries[0].sql, /OR options IS DISTINCT FROM \$3::text\[\]/);
 });
 
-test("parseNoteUpdate accepts a status change or an edit", () => {
+test("parseNoteUpdate accepts the change when it is a status change or an edit", () => {
   assert.deepEqual(parseNoteUpdate({ status: "draft" }), {
     ok: true,
     kind: "status",
@@ -235,7 +239,7 @@ const validQuizEdit = {
   explanation: "Each process gets one quantum in turn.",
 };
 
-test("parseQuizQuestionUpdate accepts an edit with exactly one correct option", () => {
+test("parseQuizQuestionUpdate accepts an edit when exactly one option is correct", () => {
   assert.deepEqual(parseQuizQuestionUpdate({ ...validQuizEdit, options: [" A ", "B", "C"] }), {
     ok: true,
     kind: "edit",
@@ -243,7 +247,7 @@ test("parseQuizQuestionUpdate accepts an edit with exactly one correct option", 
   });
 });
 
-test("parseQuizQuestionUpdate refuses duplicate, too few or too many options", () => {
+test("parseQuizQuestionUpdate refuses the options when they are duplicate, too few or too many", () => {
   const optionLists = [
     ["A time quantum", "a  time QUANTUM"],
     ["Only one"],
@@ -260,7 +264,7 @@ test("parseQuizQuestionUpdate refuses duplicate, too few or too many options", (
   }
 });
 
-test("parseQuizQuestionUpdate refuses a correct option that is not one of the options", () => {
+test("parseQuizQuestionUpdate refuses the correct option when it is not one of the options", () => {
   for (const correctOption of [2, -1, 0.5, "0", null]) {
     assert.deepEqual(
       parseQuizQuestionUpdate({ ...validQuizEdit, correctOption }),
@@ -270,7 +274,7 @@ test("parseQuizQuestionUpdate refuses a correct option that is not one of the op
   }
 });
 
-test("parseQuizQuestionUpdate refuses a missing question or a multi-line explanation", () => {
+test("parseQuizQuestionUpdate refuses the edit when the question is missing or the explanation spans lines", () => {
   assert.deepEqual(parseQuizQuestionUpdate({ ...validQuizEdit, question: "" }), {
     ok: false,
     message: INVALID_QUESTION_MESSAGE,

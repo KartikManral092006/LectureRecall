@@ -96,7 +96,7 @@ test("groupNotesByHeading keeps lecture order and starts a group when the headin
   assert.deepEqual(groupNotesByHeading([]), []);
 });
 
-test("scoreQuiz counts unanswered questions as not correct", () => {
+test("scoreQuiz counts a question as not correct when it is unanswered", () => {
   const questions = [
     { id: 1, correctOption: 0 },
     { id: 2, correctOption: 2 },
@@ -107,7 +107,7 @@ test("scoreQuiz counts unanswered questions as not correct", () => {
   assert.deepEqual(scoreQuiz(questions, { 1: 0, 2: 2, 3: 1 }), { correct: 3, total: 3 });
 });
 
-test("countEdited and countApproved count review results", () => {
+test("countEdited and countApproved count review results when given a mix of items", () => {
   const items = [
     { status: "approved", edited: true },
     { status: "draft", edited: false },

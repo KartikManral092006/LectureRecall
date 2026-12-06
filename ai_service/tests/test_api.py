@@ -4,11 +4,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from ai_service.api import create_app, llm_client_for, tokens_match
+from ai_service.api import create_app, tokens_match
 from ai_service.chunk_store import bump_course_index_version, replace_chunks
 from ai_service.chunking import DEFAULT_CHUNK_CONFIG, Chunk
 from ai_service.keyword_index import KeywordIndexCache
-from ai_service.llm import GroqClient
 from ai_service.search import SearchTools
 from ai_service.settings import ApiSettings, EmbeddingSettings, LLMSettings, QuestionLimits
 from ai_service.tests.fakes import (
@@ -256,10 +255,3 @@ def test_answer_for_a_course_that_does_not_exist_returns_404(
     )
 
     assert response.status_code == 404
-
-
-def test_the_llm_client_is_groq_with_the_configured_model_only_when_a_key_is_set() -> None:
-    assert llm_client_for(api_settings("postgresql://unused")) is None
-    client = llm_client_for(api_settings("postgresql://unused", LLM_SETTINGS))
-    assert isinstance(client, GroqClient)
-    assert client.model == "openai/gpt-oss-120b"

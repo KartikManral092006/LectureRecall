@@ -1,14 +1,12 @@
 import html
-import json
-import re
 from dataclasses import dataclass
 
+from ai_service.json_reply import ReplyFormatError, read_json_object
 from eval.retrieval.language import has_devanagari, has_letters
 
 PROMPT_VERSION = "1"
 QUESTION_LANGUAGES = ("english", "hinglish", "hindi")
 MAX_GENERATED_QUESTION_LENGTH = 300
-CODE_FENCE_PATTERN = re.compile(r"^```[a-z]*\s*|\s*```$")
 GENERATION_RULES = [
     "1. For every excerpt, write three questions that a student of this course might type into a "
     "search box to find that moment of the lecture: one in English, one in Hinglish and one in "
@@ -83,12 +81,11 @@ def generation_user_prompt(chunks: list[SourceChunk]) -> str:
 
 
 def reply_items(reply: str) -> list[object]:
-    without_fences = CODE_FENCE_PATTERN.sub("", reply.strip())
     try:
-        document = json.loads(without_fences)
-    except json.JSONDecodeError as error:
-        raise GenerationFormatError(f"the reply is not JSON: {error}") from error
-    items = document.get("questions") if isinstance(document, dict) else None
+        document = read_json_object(reply)
+    except ReplyFormatError as error:
+        raise GenerationFormatError(str(error)) from error
+    items = document.get("questions")
     if not isinstance(items, list):
         raise GenerationFormatError('the reply has no "questions" list')
     return items

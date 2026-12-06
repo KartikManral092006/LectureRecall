@@ -57,10 +57,13 @@ def database_url() -> str:
     try:
         recreate_database(url)
     except psycopg.OperationalError as error:
-        pytest.skip(
+        message = (
             f"No test database ({error.__class__.__name__}). Start postgres with "
             "docker compose up -d postgres, or set TEST_DATABASE_URL."
         )
+        if os.environ.get("REQUIRE_TEST_DATABASE") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
     apply_migrations(url)
     return url
 

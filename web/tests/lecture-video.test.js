@@ -106,6 +106,7 @@ test("video route sends exactly the requested bytes with 206 when a member asks 
 
   assert.equal(response.status, 206);
   assert.equal(response.headers.get("content-range"), "bytes 100-199/1000");
+  assert.equal(response.headers.get("content-length"), "100");
   assert.equal(response.headers.get("content-type"), "video/mp4");
   assert.deepEqual(await bodyBytes(response), videoBytes.subarray(100, 200));
 });
@@ -115,6 +116,7 @@ test("video route sends the whole file with 200 when a member sends no range", a
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("accept-ranges"), "bytes");
+  assert.equal(response.headers.get("content-length"), "1000");
   assert.equal(response.headers.get("content-range"), null);
   assert.deepEqual(await bodyBytes(response), videoBytes);
 });
@@ -135,10 +137,11 @@ test("video route sends headers but no body when the request is HEAD", async () 
 
   assert.equal(response.status, 206);
   assert.equal(response.headers.get("content-range"), "bytes 0-99/1000");
+  assert.equal(response.headers.get("content-length"), "100");
   assert.equal(response.body, null);
 });
 
-test("video route marks responses private so shared caches never keep them", async () => {
+test("video route marks the response private when serving a video so shared caches never keep it", async () => {
   const { response } = await respond({ user: signedInUser, rangeHeader: "bytes=0-9" });
 
   assert.equal(response.headers.get("cache-control"), "private, no-store");

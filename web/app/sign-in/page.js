@@ -4,7 +4,7 @@ import ui from "@/components/ui.module.css";
 import { getCurrentUser } from "@/lib/current-user.js";
 import { safeReturnPath } from "@/lib/navigation.js";
 
-export const metadata = { title: "Sign in · LectureRecall" };
+export const metadata = { title: "Sign in" };
 
 export default async function SignInPage({ searchParams }) {
   const { next, error } = await searchParams;

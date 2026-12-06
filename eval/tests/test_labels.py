@@ -1,15 +1,18 @@
 import csv
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from eval.answers.labels import (
     LABEL_COLUMNS,
+    LABELING_SAMPLE_SIZE,
     LabelingError,
-    answer_sha256,
+    labeling_sample,
     parse_citations,
     read_labels,
 )
+from eval.records import text_sha256
 
 ANSWER = "A semaphore is a counter [1]. Processes wait on it [1][3]."
 
@@ -22,7 +25,7 @@ def label_row(question_id: str = "d1", labels: tuple[str, str, str] = ("1", "0",
         "question": "semaphore kya hai",
         "answer": ANSWER,
         "citations": "1:41 3:44",
-        "answer_sha256": answer_sha256(ANSWER),
+        "answer_sha256": text_sha256(ANSWER),
         "faithful": faithful,
         "citations_correct": citations_correct,
         "answers_question": answers_question,
@@ -72,6 +75,20 @@ def test_read_labels_refuses_an_answer_edited_after_the_sheet_was_written(tmp_pa
     assert "the answer text differs" in problems[0]
 
 
+def test_read_labels_reports_the_first_line_of_a_row_when_answers_span_several_lines(
+    tmp_path: Path,
+) -> None:
+    multiline_answer = "A semaphore is a counter [1].\nProcesses wait on it [1][3]."
+    first = label_row("d1")
+    first["answer"] = multiline_answer
+    first["answer_sha256"] = text_sha256(multiline_answer)
+    second = label_row("d2", ("", "1", "1"))
+
+    problems = problems_of(write_sheet(tmp_path / "sheet.csv", [first, second]))
+
+    assert problems == ["sheet.csv line 4 (d2): not labeled yet: faithful"]
+
+
 def test_read_labels_refuses_a_question_id_twice(tmp_path: Path) -> None:
     problems = problems_of(write_sheet(tmp_path / "sheet.csv", [label_row(), label_row()]))
 
@@ -98,3 +115,24 @@ def test_parse_citations_needs_number_colon_chunk_id_pairs() -> None:
         parse_citations("2-10")
     with pytest.raises(ValueError, match="at least one citation"):
         parse_citations("  ")
+
+
+def answer_with_status(number: int, status: str) -> SimpleNamespace:
+    return SimpleNamespace(number=number, outcome=SimpleNamespace(status=status))
+
+
+def test_labeling_sample_keeps_every_answered_question_when_there_are_few() -> None:
+    answers = [answer_with_status(1, "answered"), answer_with_status(2, "not_covered")]
+
+    assert [answer.number for answer in labeling_sample(answers)] == [1]
+
+
+def test_labeling_sample_picks_the_same_answers_in_run_order_when_there_are_many() -> None:
+    answers = [answer_with_status(number, "answered") for number in range(120)]
+
+    first = [answer.number for answer in labeling_sample(answers)]
+    second = [answer.number for answer in labeling_sample(answers)]
+
+    assert len(first) == LABELING_SAMPLE_SIZE
+    assert first == second
+    assert first == sorted(first)

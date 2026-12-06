@@ -28,6 +28,13 @@ class ValidatedQuestions:
     test: QuestionSet
     catalog: dict[str, CourseLectures]
 
+    def question_set_named(self, name: str) -> QuestionSet:
+        if name == "dev":
+            return self.dev
+        if name == "test":
+            return self.test
+        raise ValueError(f"Unknown question set {name!r}: use 'dev' or 'test'.")
+
 
 def question_place(question_set: QuestionSet, question: Question) -> str:
     return f"{question_set.path.name} line {question.line_number} ({question.question_id})"

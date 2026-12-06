@@ -1,0 +1,16 @@
+.section {
+  margin-top: var(--space-large);
+}
+
+.section h2 {
+  margin: 0 0 var(--space-small);
+  font-size: 1.25rem;
+}
+
+.section ul {
+  padding-left: 1.25rem;
+}
+
+.section li + li {
+  margin-top: var(--space-small);
+}

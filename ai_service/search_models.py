@@ -26,6 +26,12 @@ def load_embedding_model(model_name: str) -> EmbeddingModel:
     )
 
 
+def load_checked_embedding_model(model_name: str, expected_dimensions: int) -> EmbeddingModel:
+    model = load_embedding_model(model_name)
+    check_dimensions(model, expected_dimensions)
+    return model
+
+
 def load_reranker(model_name: str) -> Reranker:
     model = CrossEncoder(model_name, device=DEVICE)
 
@@ -37,10 +43,10 @@ def load_reranker(model_name: str) -> Reranker:
 
 
 def load_search_tools(settings: ApiSettings) -> SearchTools:
-    embedding_model = load_embedding_model(settings.embedding.model)
-    check_dimensions(embedding_model, settings.embedding.dimensions)
     return SearchTools(
-        embedding_model=embedding_model,
+        embedding_model=load_checked_embedding_model(
+            settings.embedding.model, settings.embedding.dimensions
+        ),
         reranker=load_reranker(settings.reranker_model),
         keyword_indexes=KeywordIndexCache(),
     )

@@ -19,13 +19,15 @@ function practiceQuestion(question, lecture) {
   };
 }
 
+export const metadata = { title: "Practice quiz" };
+
 export default async function QuizPage({ params }) {
   const { lectureId } = await params;
   const { lecture } = await requireLectureMemberForPage(lectureId, lectureQuizPath(lectureId));
   const questions = await listQuizQuestions(getDatabase(), lecture.id, APPROVED_ONLY);
   return (
     <main className={ui.page}>
-      <Link href={lecturePagePath(lecture.id)}>
+      <Link href={lecturePagePath(lecture.id)} className={ui.tapLink}>
         Lecture {lecture.number}: {lecture.title}
       </Link>
       <h1 className={ui.title}>Practice quiz</h1>

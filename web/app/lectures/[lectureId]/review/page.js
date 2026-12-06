@@ -24,6 +24,11 @@ import {
   listQuizQuestions,
 } from "@/lib/study-items.js";
 
+const NOTES_HEADING_ID = "notes-heading";
+const QUIZ_HEADING_ID = "quiz-heading";
+
+export const metadata = { title: "Review notes and quiz" };
+
 function withMoment(item, lecture) {
   return {
     ...item,
@@ -76,25 +81,45 @@ export default async function ReviewPage({ params }) {
   ]);
   return (
     <main className={ui.page}>
-      <Link href={lecturePagePath(lecture.id)}>
+      <Link href={lecturePagePath(lecture.id)} className={ui.tapLink}>
         Lecture {lecture.number}: {lecture.title}
       </Link>
       <h1 className={ui.title}>Review notes and quiz</h1>
       <p className={ui.muted}>Students see only approved items.</p>
       <GenerateStudyItems lectureId={lecture.id} isSearchable={lecture.status === "indexed"} />
       <GenerationJobs jobs={jobs} />
-      <h2 className={ui.sectionHeading}>Notes</h2>
+      <h2
+        id={NOTES_HEADING_ID}
+        className={`${ui.sectionHeading} ${styles.listHeading}`}
+        tabIndex={-1}
+      >
+        Notes
+      </h2>
       <ReviewSummary label="Notes" items={notes} />
       <ul className={styles.items}>
         {notes.map((note) => (
-          <NoteReview key={note.id} note={withMoment(note, lecture)} />
+          <NoteReview
+            key={note.id}
+            note={withMoment(note, lecture)}
+            listHeadingId={NOTES_HEADING_ID}
+          />
         ))}
       </ul>
-      <h2 className={ui.sectionHeading}>Quiz questions</h2>
+      <h2
+        id={QUIZ_HEADING_ID}
+        className={`${ui.sectionHeading} ${styles.listHeading}`}
+        tabIndex={-1}
+      >
+        Quiz questions
+      </h2>
       <ReviewSummary label="Quiz questions" items={questions} />
       <ul className={styles.items}>
         {questions.map((question) => (
-          <QuizQuestionReview key={question.id} question={withMoment(question, lecture)} />
+          <QuizQuestionReview
+            key={question.id}
+            question={withMoment(question, lecture)}
+            listHeadingId={QUIZ_HEADING_ID}
+          />
         ))}
       </ul>
     </main>

@@ -6,6 +6,8 @@ import { requireCourseMemberForPage } from "@/lib/course-access.js";
 import { getDatabase } from "@/lib/database.js";
 import { listLecturesForCourse } from "@/lib/lectures.js";
 
+export const metadata = { title: "Course" };
+
 export default async function CoursePage({ params }) {
   const { courseId } = await params;
   const { membership } = await requireCourseMemberForPage(courseId, `/courses/${courseId}`);

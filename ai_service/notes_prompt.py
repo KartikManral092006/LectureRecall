@@ -2,7 +2,7 @@ import html
 import re
 from dataclasses import dataclass
 
-from ai_service.answer_prompt import clock_time, excerpt_block
+from ai_service.answer_prompt import clock_time, numbered_excerpts
 from ai_service.citations import check_citations
 from ai_service.json_reply import ReplyFormatError, read_json_object
 from ai_service.search import ChunkDetails
@@ -58,9 +58,7 @@ class ParsedNotes:
 
 def notes_user_prompt(chunks: list[ChunkDetails]) -> str:
     first, last = chunks[0], chunks[-1]
-    excerpts = "\n\n".join(
-        excerpt_block(number, chunk) for number, chunk in enumerate(chunks, start=1)
-    )
+    excerpts = numbered_excerpts(chunks)
     title = html.escape(first.lecture_title, quote=False)
     return (
         f"Lecture {first.lecture_number}: {title}, from {clock_time(first.start_seconds)} to "

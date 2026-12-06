@@ -37,18 +37,18 @@ function fakeDatabase(rows) {
   };
 }
 
-test("normalizeLectureNumber accepts positive whole numbers", () => {
+test("normalizeLectureNumber accepts the number when it is a positive whole number", () => {
   assert.equal(normalizeLectureNumber("1"), 1);
   assert.equal(normalizeLectureNumber(" 42 "), 42);
 });
 
-test("normalizeLectureNumber refuses anything that is not a positive whole number", () => {
+test("normalizeLectureNumber refuses the value when it is not a positive whole number", () => {
   for (const rawNumber of ["0", "-1", "01", "1.5", "abc", "", "100000", undefined]) {
     assert.throws(() => normalizeLectureNumber(rawNumber), /is not valid/);
   }
 });
 
-test("normalizeLectureTitle trims the title and refuses an empty one", () => {
+test("normalizeLectureTitle trims the title and refuses it when it is empty", () => {
   assert.equal(normalizeLectureTitle("  Paging  "), "Paging");
   assert.throws(() => normalizeLectureTitle("   "), /must not be empty/);
 });
@@ -58,19 +58,19 @@ test("videoFileExtension returns the lower-case extension when browsers play the
   assert.equal(videoFileExtension("lecture.webm"), ".webm");
 });
 
-test("videoFileExtension refuses formats that browsers cannot play directly", () => {
+test("videoFileExtension refuses the file when browsers cannot play its format directly", () => {
   for (const filePath of ["lecture.mkv", "lecture.mov", "lecture.avi", "lecture"]) {
     assert.throws(() => videoFileExtension(filePath), /Only \.mp4 and \.webm/);
   }
 });
 
-test("videoContentType matches the stored file's extension", () => {
+test("videoContentType matches the extension when given a stored file name", () => {
   assert.equal(videoContentType("courses/CS-OS/lecture-001/video.mp4"), "video/mp4");
   assert.equal(videoContentType("courses/CS-OS/lecture-001/video.webm"), "video/webm");
   assert.equal(videoContentType("courses/CS-OS/lecture-001/video.bin"), "application/octet-stream");
 });
 
-test("lectureVideoPath puts each lecture in its own zero-padded folder", () => {
+test("lectureVideoPath puts each lecture in its own zero-padded folder when given a course and number", () => {
   assert.equal(
     lectureVideoPath("CS-OS-2026", 7, ".mp4"),
     "courses/CS-OS-2026/lecture-007/video.mp4",
@@ -81,14 +81,14 @@ test("lectureVideoPath puts each lecture in its own zero-padded folder", () => {
   );
 });
 
-test("lectureStatusLabel gives readable text for every status", () => {
+test("lectureStatusLabel gives readable text when given each status", () => {
   assert.equal(lectureStatusLabel("imported"), "Imported");
   assert.equal(lectureStatusLabel("audio_extracted"), "Audio extracted");
   assert.equal(lectureStatusLabel("indexed"), "Searchable");
   assert.equal(lectureStatusLabel("failed"), "Failed");
 });
 
-test("parseStartSeconds reads whole or decimal seconds", () => {
+test("parseStartSeconds reads the value when it is whole or decimal seconds", () => {
   assert.equal(parseStartSeconds("872"), 872);
   assert.equal(parseStartSeconds("872.5"), 872.5);
   assert.equal(parseStartSeconds("0"), 0);
@@ -100,7 +100,7 @@ test("parseStartSeconds starts from the beginning when t is missing or malformed
   }
 });
 
-test("startSecondsWithinLecture keeps a start inside the lecture", () => {
+test("startSecondsWithinLecture keeps the start inside the lecture when it is out of range", () => {
   assert.equal(startSecondsWithinLecture(872, 3600), 872);
 });
 
@@ -115,11 +115,11 @@ test("lecturePagePath adds t only when there is a start time", () => {
   assert.equal(lecturePagePath(12, 872), "/lectures/12?t=872");
 });
 
-test("lectureVideoUrl points at the members-only video route", () => {
+test("lectureVideoUrl points at the members-only video route when given a lecture id", () => {
   assert.equal(lectureVideoUrl(12), "/api/lectures/12/video");
 });
 
-test("listLecturesForCourse returns lectures in number order with readable field names", async () => {
+test("listLecturesForCourse returns lectures in number order with readable names when the course has lectures", async () => {
   const database = fakeDatabase([lectureRow]);
 
   const lectures = await listLecturesForCourse(database, 7);

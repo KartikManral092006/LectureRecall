@@ -8,19 +8,22 @@ function NoteGroup({ group, onSelectMoment }) {
     <div className={styles.group}>
       <h3 className={styles.groupHeading}>{group.heading}</h3>
       <ul className={styles.points}>
-        {group.notes.map((note) => (
-          <li key={note.id} className={styles.point}>
-            <button
-              type="button"
-              className={styles.time}
-              title="Play the lecture from this moment"
-              onClick={() => onSelectMoment(note.startSeconds)}
-            >
-              {formatDuration(note.startSeconds)}
-            </button>
-            <span>{note.point}</span>
-          </li>
-        ))}
+        {group.notes.map((note) => {
+          const time = formatDuration(note.startSeconds);
+          return (
+            <li key={note.id} className={styles.point}>
+              <button
+                type="button"
+                className={styles.time}
+                aria-label={`Play from ${time}`}
+                onClick={() => onSelectMoment(note.startSeconds)}
+              >
+                {time}
+              </button>
+              <span>{note.point}</span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

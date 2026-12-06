@@ -56,18 +56,24 @@ def build_keyword_index(
     return KeywordIndex([row[0] for row in rows], [row[1] for row in rows])
 
 
+@dataclass(frozen=True)
+class CachedKeywordIndex:
+    index_version: int | None
+    index: KeywordIndex
+
+
 class KeywordIndexCache:
     def __init__(self) -> None:
-        self.entries: dict[tuple[int, str], tuple[int | None, KeywordIndex]] = {}
+        self.entries: dict[tuple[int, str], CachedKeywordIndex] = {}
 
     def index_for(
         self, connection: psycopg.Connection, course_id: int, chunk_config: str
     ) -> KeywordIndex:
-        version = course_index_version(connection, course_id)
+        current_version = course_index_version(connection, course_id)
         key = (course_id, chunk_config)
         cached = self.entries.get(key)
-        if cached is not None and cached[0] == version:
-            return cached[1]
+        if cached is not None and cached.index_version == current_version:
+            return cached.index
         index = build_keyword_index(connection, course_id, chunk_config)
-        self.entries[key] = (version, index)
+        self.entries[key] = CachedKeywordIndex(current_version, index)
         return index

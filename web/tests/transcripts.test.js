@@ -39,14 +39,14 @@ test("the panel scrolls the active line into its upper third when it is below th
   );
 });
 
-test("the panel moves a tall active line up so that all of it is in view", () => {
+test("the panel moves the active line up so all of it shows when the line is tall", () => {
   assert.equal(
     scrollTopToReveal({ lineTop: 900, lineHeight: 250, visibleTop: 100, visibleHeight: 300 }),
     850,
   );
 });
 
-test("the panel aligns a line taller than itself with its top edge", () => {
+test("the panel aligns the line with its top edge when the line is taller than the panel", () => {
   assert.equal(
     scrollTopToReveal({ lineTop: 900, lineHeight: 500, visibleTop: 100, visibleHeight: 300 }),
     900,
@@ -60,7 +60,7 @@ test("the panel scrolls back up when the active line is above the view", () => {
   );
 });
 
-test("transcript segments are read for one lecture and model in order", async () => {
+test("transcript segments are read in order when asked for one lecture and model", async () => {
   const queries = [];
   const database = {
     query: async (sql, parameters) => {

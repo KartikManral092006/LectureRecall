@@ -1654,3 +1654,198 @@ items keep their place.
   a privacy note for something that is not graded.
 - **Trade-off:** a student who reads the page source sees the answers. That only spoils their
   own practice.
+
+## 085: Keyboard focus, touch targets and page titles
+
+**Phase 8.** The quality review checked every page at 360 px wide with axe-core and a
+keyboard-only script.
+
+- **Busy buttons use `aria-disabled`, not `disabled`.** A `disabled` button loses focus, so
+  keyboard users were dropped back to the top of the page after every save. The button stays
+  focusable while a request runs, and its handler returns early when busy.
+- **Focus moves on purpose after each action:**
+  - Edit: the first field of the form;
+  - Cancel or Save: the Edit button again;
+  - Delete: the list heading (`tabIndex={-1}`), because the item is gone;
+  - "Try again" on the quiz: the first answer.
+  `useFocusTarget` returns `[ref, requestFocus]`. The focus happens in an effect after the next
+  render, when the element exists. A tuple, not an object, because the React lint rule forbids
+  reading `.ref` from an object during render.
+- **Touch targets are at least 2.75rem (44 px) high:** header links, timestamp buttons,
+  transcript lines, back links (`ui.tapLink`) and each quiz option, whose whole label is the
+  target.
+- **Correct-answer radios in the quiz editor** have a visually hidden label "Option N is
+  correct". A screen reader otherwise heard only "correct" for each of them.
+- **Every page has its own title** through the root layout's template "%s - LectureRecall".
+- **Long words wrap** (`overflow-wrap: anywhere` on `.page`), so a long lecture title or email
+  never widens the page on a phone.
+- **Alternatives:** a component library with built-in focus handling (a large dependency for
+  four forms).
+- **Trade-off:** automated tools and a keyboard script are not a screen-reader user. README.md
+  says so under Limitations.
+
+## 086: The worker survives short outages
+
+**Phase 8.** Found while reviewing for a pilot that runs for weeks without anyone watching.
+
+- **Restart policy:** every service in docker-compose.yml has `restart: unless-stopped`, so a
+  crash or a reboot of the server brings it back.
+- **The heartbeat opens a connection for each touch** (`touch_with_new_connection`). Before, one
+  dropped connection stopped the heartbeat for the rest of the job, and a long transcription was
+  then taken back by another worker as stale. A failed touch is logged and the next one tries
+  again.
+- **ffmpeg and ffprobe have a time limit** of one hour (`PROGRAM_TIMEOUT_SECONDS`). A damaged
+  file can make them hang, and the job would then hold the worker forever.
+- **Importing a transcript is refused while `transcribe` or `chunk_and_embed` is running** for
+  that lecture (`refuse_while_segment_jobs_run`, with `FOR UPDATE`). Before, only queued
+  transcribe jobs were removed, so an import during chunking could mix chunks of two transcripts.
+- **Provider errors stay `LLMUnavailableError`:** an error body that cannot be read, or an
+  `http.client.HTTPException`, no longer escapes as an unexpected error.
+- `llm_client_for(settings.llm)` lives in `ai_service/llm.py`, used by both the API and the
+  worker, instead of two copies.
+- **Alternatives:** a process supervisor inside the container (compose already restarts it); a
+  connection pool for the heartbeat (one short connection per minute is cheap).
+- **Trade-off:** a lecture whose ffmpeg run really needs more than an hour fails. That would be
+  about a ten-hour video.
+
+## 087: Evaluation and training input checks
+
+**Phase 8.** Bugs and unclear errors found in the review.
+
+- **`transcript_models`** skipped lectures without a transcript before sorting. Before, sorting
+  `None` with model names raised a `TypeError`.
+- **`question_set_named("dev")`** replaces indexing a dict by name, and names the allowed sets
+  when the name is unknown.
+- **Labeling sheet errors name the CSV line** where the row starts (`reader.line_num`), which is
+  not the row number when an answer spans several lines.
+- **The training split checks** that each chunk id has one passage text, and that all chunks
+  come from one chunk configuration. A mix would put near-duplicate passages on both sides of the
+  split.
+- **The training script checks `--warmup-share`** is at least 0 and below 1.
+- **Alternatives:** none worth listing; each check replaces a confusing failure later.
+- **Trade-off:** none.
+
+## 088: Renames and splits for clarity
+
+**Phase 8.** The owner must be able to explain every line, so the review renamed and split
+where a name or a long function hid what the code does. Behaviour did not change, apart from one
+JSON key.
+
+- `web/lib/study-review.js` is split into `study-review-updates.js` (checking a PATCH body),
+  `study-review-store.js` (SQL) and `study-review.js` (the route responses).
+- **Python renames:**
+  - `Generation` became `LLMAnswer`, `Outcome` became `AnswerOutcome` and `QuizCheck` became
+    `CollectedQuestions`;
+  - `parse_question` returns a draft or the reason it was dropped, replacing two functions that
+    each parsed the same item.
+- **Shared helpers replace copies:**
+  - `numbered_excerpts` for the answer, notes and quiz prompts;
+  - `load_checked_embedding_model` in five places;
+  - `text_sha256` and `eval/formatting.py` (`percent`, `code_version_line`) in the reports.
+- **One JSON key changed:** the refusal tuning's `balance` is now `youden_j`, the name of the
+  statistic (sensitivity + specificity - 1). No refusal tuning result had been written yet, so
+  no file holds the old key.
+- **Every web test name** now reads "<behaviour> when <condition>", as CLAUDE.md asks.
+- **Removed `GET /api/courses/<id>`.** It came from Phase 1A to show the membership check, and
+  nothing calls it. A route nobody uses is one more door to keep locked.
+- `useReviewAction` is renamed `useJsonAction`, because generation uses it too.
+- **Alternatives:** leaving working code alone.
+- **Trade-off:** a larger diff for Phase 8. The tests did not change in meaning, and all of them
+  pass.
+
+## 089: Privacy page and account deletion
+
+**Phase 8.** A pilot with real students needs a plain statement of what is kept, and a way to
+remove it.
+
+- **`/privacy`** is public (no sign-in) and linked from the footer of every page. In plain words
+  it says:
+  - what is stored: Google name, email and picture; sign-in sessions; course memberships;
+    questions with their answers and ratings; nothing about searches;
+  - who can see it: the student, the course's teachers for course content, and the project
+    owner, who runs the server;
+  - that questions are sent to the AI provider (currently Groq) without a name or email;
+  - that evaluation and pilot reports contain no names, emails or user ids;
+  - how to ask for deletion.
+- **The contact** is `PRIVACY_CONTACT_EMAIL` in `web/.env.local`. When it is empty, the page
+  says to ask the course teacher instead.
+- **`npm run delete-user -- --email <email> [--delete-questions]`** deletes the user in one
+  transaction. The database's foreign keys then:
+  - delete their sessions, Google account link, course memberships and ratings;
+  - set `answers.user_id` and `edited_by` on notes and quiz questions to null.
+  Their questions stay without a link to them, so the counts in reports do not change.
+  `--delete-questions` deletes the questions and answers too.
+- **Alternatives:** a "delete my account" button (one more page that must be secured, for
+  something that happens rarely in a pilot); always deleting questions (it changes past pilot
+  reports without the person asking for it).
+- **Trade-off:** deletion is a command the owner runs, not instant self-service. Better Auth
+  also stores each session's IP address and browser, which the page states; they are deleted
+  with the account.
+
+## 090: Pilot usage report
+
+**Phase 8.**
+
+`python -m eval.pilot.usage --course <code> --from <day> --to <day>` writes
+`eval/results/pilot/<UTC time>/results.json` and `summary.md`.
+
+- **A question** is one row of `answers` in that course, cached answers included, because the
+  student asked it.
+- **Answered vs refused:**
+  - answered: the LLM wrote a cited answer;
+  - refused: `not_covered`;
+  - search only: the student saw search results without a generated answer.
+  The summary also counts each `status_reason`, so "search only because of the daily limit" is
+  visible.
+- **Thumbs-up rate** = thumbs up / answers that were rated. Only the asker's own rating is
+  counted (the feedback join matches the answer's user).
+- **Average latency** is `latency_ms` as ai_api measured it.
+- **Average cost per question** = total LLM cost / all questions, so cached and refused questions
+  bring the average down, as they do for the real bill.
+- **Dates are UTC days**, both ends included.
+- **No names, emails or user ids** in the results. The thumbs-down questions and answers go to
+  `traces/thumbs-down.md`, which is git-ignored, because students wrote them.
+- **Alternatives:** a dashboard page (the owner reads the report weekly; a file is enough and is
+  kept with the run's git state); average cost over answered questions only (it hides what each
+  question costs on average).
+- **Trade-off:** "people asking" counts user ids, so a deleted account no longer counts as a
+  person.
+
+## 091: CI on GitHub Actions
+
+**Phase 8.** `.github/workflows/ci.yml` runs on every push and pull request.
+
+- **web:** `npm ci`, `npm run lint`, `npm test`, `npm run build`, on Node 22. The build needs no
+  secrets, because settings are read at request time.
+- **ai-service:**
+  - a `pgvector/pgvector:pg17` service with `TEST_DATABASE_URL`;
+  - CPU-only PyTorch first, as in the Dockerfile; the default wheel is several gigabytes of CUDA;
+  - then `requirements-dev.txt`, `ruff check`, `ruff format --check`, `pytest`;
+  - finally `python -m eval.readme_results --check`.
+- **`REQUIRE_TEST_DATABASE=1`** makes the database tests fail instead of skip when Postgres is
+  missing. Locally they still skip (028); in CI a skip would hide a broken service.
+- **`HF_HUB_OFFLINE=1`** makes any accidental model download fail, so the "no downloads in
+  tests" rule is enforced, not only written down.
+- **Alternatives:** running the tests inside the Docker image (a 2.8 GB build on every push).
+- **Trade-off:** CI installs from requirements files, not from the image, so a difference in
+  system packages (ffmpeg) would not show. The tests use fakes for ffmpeg.
+
+## 092: README results are generated, and checked
+
+**Phase 8.** CLAUDE.md forbids typing numbers by hand.
+
+- **`python -m eval.readme_results`** rewrites the part of README.md between
+  `<!-- results:start -->` and `<!-- results:end -->` from `eval/results/`:
+  - transcription: the newest ASR run;
+  - retrieval: the newest final test result only;
+  - fine-tuning: the newest base vs fine-tuned comparison, on dev, and labeled so;
+  - answers: the newest final test result only.
+  Each table names its source `summary.md` and the UTC date of the run. An area without a run
+  says "Not run yet" with the command.
+- **`--check`** fails when README.md differs from what the files say. CI runs it, so a stale
+  table or a hand edit is caught.
+- **The old README's how-to sections** moved to `docs/operations.md`, so the README stays a short
+  first page for recruiters.
+- **Alternatives:** copying tables by hand (the rule forbids it); linking to the summaries only
+  (a reader would have to open four files).
+- **Trade-off:** a new results format needs a change to the generator.

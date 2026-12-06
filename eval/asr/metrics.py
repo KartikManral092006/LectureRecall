@@ -45,12 +45,10 @@ def compare_words(reference: str, hypothesis: str) -> ClipComparison:
         insertions=output.insertions,
         hits=output.hits,
     )
-    matched_positions = {
-        position
-        for chunk in output.alignments[0]
-        if chunk.type == "equal"
-        for position in range(chunk.ref_start_idx, chunk.ref_end_idx)
-    }
+    matched_positions: set[int] = set()
+    for chunk in output.alignments[0]:
+        if chunk.type == "equal":
+            matched_positions.update(range(chunk.ref_start_idx, chunk.ref_end_idx))
     return ClipComparison(counts, frozenset(matched_positions), tuple(reference.split()))
 
 
@@ -75,16 +73,17 @@ def term_start_positions(words: tuple[str, ...], term_words: tuple[str, ...]) ->
     ]
 
 
+def term_was_transcribed(comparison: ClipComparison, start: int, word_count: int) -> bool:
+    term_positions = range(start, start + word_count)
+    return all(position in comparison.matched_reference_positions for position in term_positions)
+
+
 def count_term(comparison: ClipComparison, term_words: tuple[str, ...]) -> TermCount:
     starts = term_start_positions(comparison.reference_words, term_words)
-    correct = sum(
-        1
-        for start in starts
-        if all(
-            position in comparison.matched_reference_positions
-            for position in range(start, start + len(term_words))
-        )
-    )
+    correct = 0
+    for start in starts:
+        if term_was_transcribed(comparison, start, len(term_words)):
+            correct += 1
     return TermCount(occurrences=len(starts), correct=correct)
 
 

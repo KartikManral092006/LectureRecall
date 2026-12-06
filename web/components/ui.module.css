@@ -2,6 +2,13 @@
   max-width: var(--content-width);
   margin: 0 auto;
   padding: var(--space-large) var(--space-medium);
+  overflow-wrap: anywhere;
+}
+
+.tapLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
 }
 
 .title {
@@ -38,9 +45,10 @@
   cursor: pointer;
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"] {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
 }
 
 .secondaryButton {

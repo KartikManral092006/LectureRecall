@@ -48,8 +48,10 @@ class CourseLectures:
 
     @property
     def transcript_models(self) -> dict[str, int]:
-        models = Counter(lecture.asr_model for lecture in self.lectures.values())
-        return {model: count for model, count in sorted(models.items()) if model}
+        models = Counter(
+            lecture.asr_model for lecture in self.lectures.values() if lecture.asr_model
+        )
+        return dict(sorted(models.items()))
 
 
 @dataclass(frozen=True)

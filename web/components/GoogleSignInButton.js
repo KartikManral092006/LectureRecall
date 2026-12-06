@@ -14,7 +14,7 @@ export default function GoogleSignInButton({ returnPath }) {
     const { error } = await authClient.signIn.social({
       provider: "google",
       callbackURL: returnPath,
-      errorCallbackURL: "/sign-in?error=google",
+      errorCallbackURL: `/sign-in?error=google&next=${encodeURIComponent(returnPath)}`,
     });
     if (error) {
       setErrorMessage("Could not start Google sign-in. Please try again.");

@@ -1,25 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReviewActions from "./ReviewActions.js";
+import ReviewFormButtons from "./ReviewFormButtons.js";
 import ReviewItemHeader from "./ReviewItemHeader.js";
 import styles from "./StudyReview.module.css";
 import ui from "./ui.module.css";
-import useReviewAction from "./useReviewAction.js";
+import useFocusTarget from "./useFocusTarget.js";
+import useJsonAction from "./useJsonAction.js";
+
+const SAVE_FAILED_MESSAGE = "The change was not saved. Please try again.";
 
 function OptionFields({ questionId, options, correctOption, onChangeOption, onChooseCorrect }) {
   return (
     <fieldset className={styles.optionFields}>
-      <legend>Options (choose the correct one)</legend>
+      <legend>Options (mark the correct one)</legend>
       {options.map((option, index) => (
         <div key={index} className={styles.optionRow}>
-          <input
-            type="radio"
-            name={`correct-${questionId}`}
-            aria-label={`Option ${index + 1} is correct`}
-            checked={correctOption === index}
-            onChange={() => onChooseCorrect(index)}
-          />
+          <label className={styles.correctChoice}>
+            <input
+              type="radio"
+              name={`correct-${questionId}`}
+              checked={correctOption === index}
+              onChange={() => onChooseCorrect(index)}
+            />
+            <span className={styles.visuallyHidden}>Option {index + 1} is</span> correct
+          </label>
           <input
             className={styles.input}
             aria-label={`Option ${index + 1}`}
@@ -38,6 +44,11 @@ function QuizQuestionEditForm({ question, busy, onSave, onCancel }) {
   const [options, setOptions] = useState(question.options);
   const [correctOption, setCorrectOption] = useState(question.correctOption);
   const [explanation, setExplanation] = useState(question.explanation);
+  const questionRef = useRef(null);
+
+  useEffect(() => {
+    questionRef.current.focus();
+  }, []);
 
   function changeOption(changedIndex, value) {
     setOptions(options.map((option, index) => (index === changedIndex ? value : option)));
@@ -45,7 +56,9 @@ function QuizQuestionEditForm({ question, busy, onSave, onCancel }) {
 
   function submit(event) {
     event.preventDefault();
-    onSave({ question: text, options, correctOption, explanation });
+    if (!busy) {
+      onSave({ question: text, options, correctOption, explanation });
+    }
   }
 
   return (
@@ -53,6 +66,7 @@ function QuizQuestionEditForm({ question, busy, onSave, onCancel }) {
       <label className={styles.field}>
         Question
         <textarea
+          ref={questionRef}
           className={styles.textarea}
           value={text}
           required
@@ -76,14 +90,7 @@ function QuizQuestionEditForm({ question, busy, onSave, onCancel }) {
           onChange={(event) => setExplanation(event.target.value)}
         />
       </label>
-      <div className={styles.actions}>
-        <button type="submit" className={ui.button} disabled={busy}>
-          Save
-        </button>
-        <button type="button" className={ui.secondaryButton} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <ReviewFormButtons busy={busy} onCancel={onCancel} />
     </form>
   );
 }
@@ -93,29 +100,41 @@ function QuizQuestionText({ question }) {
     <>
       <p className={styles.itemText}>{question.question}</p>
       <ol className={styles.options}>
-        {question.options.map((option, index) => (
-          <li
-            key={index}
-            className={index === question.correctOption ? styles.correctOption : undefined}
-          >
-            {option}
-            {index === question.correctOption && " (correct)"}
-          </li>
-        ))}
+        {question.options.map((option, index) => {
+          const isCorrect = index === question.correctOption;
+          return (
+            <li key={index} className={isCorrect ? styles.correctOption : undefined}>
+              {option}
+              {isCorrect && " (correct)"}
+            </li>
+          );
+        })}
       </ol>
       <p className={styles.explanation}>{question.explanation}</p>
     </>
   );
 }
 
-export default function QuizQuestionReview({ question }) {
+export default function QuizQuestionReview({ question, listHeadingId }) {
   const [editing, setEditing] = useState(false);
-  const { busy, error, run } = useReviewAction();
+  const { busy, error, run } = useJsonAction(SAVE_FAILED_MESSAGE);
+  const [editButtonRef, focusEditButton] = useFocusTarget();
   const url = `/api/quiz-questions/${question.id}`;
+
+  function stopEditing() {
+    setEditing(false);
+    focusEditButton();
+  }
 
   async function save(fields) {
     if (await run(url, "PATCH", fields)) {
-      setEditing(false);
+      stopEditing();
+    }
+  }
+
+  async function remove() {
+    if (await run(url, "DELETE")) {
+      document.getElementById(listHeadingId)?.focus();
     }
   }
 
@@ -132,21 +151,27 @@ export default function QuizQuestionReview({ question }) {
           question={question}
           busy={busy}
           onSave={save}
-          onCancel={() => setEditing(false)}
+          onCancel={stopEditing}
         />
       ) : (
         <>
           <QuizQuestionText question={question} />
           <ReviewActions
+            itemId={`question-${question.id}`}
             status={question.status}
             busy={busy}
+            editButtonRef={editButtonRef}
             onSetStatus={(status) => run(url, "PATCH", { status })}
             onEdit={() => setEditing(true)}
-            onDelete={() => run(url, "DELETE")}
+            onDelete={remove}
           />
         </>
       )}
-      {error && <p className={ui.error}>{error}</p>}
+      {error && (
+        <p role="alert" className={ui.error}>
+          {error}
+        </p>
+      )}
     </li>
   );
 }

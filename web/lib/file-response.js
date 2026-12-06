@@ -35,7 +35,11 @@ export async function createFileResponse({ absolutePath, contentType, rangeHeade
     return unsatisfiableRangeResponse(fileSize);
   }
   const { status, start, end } = byteSpanFor(range, fileSize);
-  const headers = { ...COMMON_HEADERS, "Content-Type": contentType };
+  const headers = {
+    ...COMMON_HEADERS,
+    "Content-Type": contentType,
+    "Content-Length": String(fileSize === 0 ? 0 : end - start + 1),
+  };
   if (status === 206) {
     headers["Content-Range"] = `bytes ${start}-${end}/${fileSize}`;
   }

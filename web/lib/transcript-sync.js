@@ -8,7 +8,7 @@ export function scrollTopToReveal({ lineTop, lineHeight, visibleTop, visibleHeig
   if (isVisible) {
     return null;
   }
-  const spaceBelowLine = Math.max(0, visibleHeight - lineHeight);
-  const spaceAboveLine = Math.min(visibleHeight / 3, spaceBelowLine);
-  return Math.max(0, lineTop - spaceAboveLine);
+  const roomBesideLine = Math.max(0, visibleHeight - lineHeight);
+  const gapAboveLine = Math.min(visibleHeight / 3, roomBesideLine);
+  return Math.max(0, lineTop - gapAboveLine);
 }

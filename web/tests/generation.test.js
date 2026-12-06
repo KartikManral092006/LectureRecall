@@ -7,6 +7,7 @@ import {
   SHARING_NOT_CONFIRMED_MESSAGE,
   describeGenerationJob,
   enqueueGenerationJobs,
+  listGenerationJobs,
   respondToGenerate,
 } from "../lib/generation.js";
 
@@ -100,11 +101,12 @@ test("generate route queues both jobs when a teacher confirms for a searchable l
   const { response, enqueued } = await generate();
 
   assert.equal(response.status, 202);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(await response.json(), { queuedKinds: ["generate_notes", "generate_quiz"] });
   assert.deepEqual(enqueued, [12]);
 });
 
-test("enqueueGenerationJobs adds one job per kind and skips kinds already waiting", async () => {
+test("enqueueGenerationJobs adds one job per kind and skips a kind when one is already waiting", async () => {
   const queries = [];
   const database = {
     async query(sql, parameters) {
@@ -126,7 +128,7 @@ test("enqueueGenerationJobs adds one job per kind and skips kinds already waitin
   assert.match(queries[0].sql, /ON CONFLICT \(lecture_id, kind\) WHERE status IN/);
 });
 
-test("describeGenerationJob explains each job state to the teacher", () => {
+test("describeGenerationJob explains the job to the teacher when it is in each state", () => {
   const job = { status: "queued", attempts: 0, maxAttempts: 3 };
 
   assert.equal(describeGenerationJob(null), "Not generated yet");
@@ -144,4 +146,39 @@ test("describeGenerationJob explains each job state to the teacher", () => {
     "Failed after 3 attempts",
   );
   assert.equal(describeGenerationJob({ ...job, status: "done", attempts: 1 }), "Done");
+});
+
+test("listGenerationJobs returns the newest job of each kind when a lecture has several", async () => {
+  const queries = [];
+  const database = {
+    async query(sql, parameters) {
+      queries.push({ sql, parameters });
+      return {
+        rows: [
+          {
+            kind: "generate_notes",
+            status: "failed",
+            attempts: 3,
+            max_attempts: 3,
+            last_error: "LLMUnavailableError: 429",
+          },
+        ],
+      };
+    },
+  };
+
+  const jobs = await listGenerationJobs(database, 12);
+
+  assert.deepEqual(queries[0].parameters, [12, ["generate_notes", "generate_quiz"]]);
+  assert.match(queries[0].sql, /DISTINCT ON \(kind\)/);
+  assert.match(queries[0].sql, /ORDER BY kind, id DESC/);
+  assert.deepEqual(jobs, [
+    {
+      kind: "generate_notes",
+      status: "failed",
+      attempts: 3,
+      maxAttempts: 3,
+      lastError: "LLMUnavailableError: 429",
+    },
+  ]);
 });

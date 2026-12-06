@@ -5,6 +5,7 @@ import {
   readAiApiSettings,
   readAuthSettings,
   readDatabaseUrl,
+  readPrivacyContactEmail,
   readStorageRoot,
 } from "../lib/settings.js";
 
@@ -24,37 +25,37 @@ test("readAuthSettings returns every value when all are set", () => {
   });
 });
 
-test("readAuthSettings refuses a missing secret instead of using a default", () => {
+test("readAuthSettings refuses instead of using a default when the secret is missing", () => {
   const environment = { ...validEnvironment, BETTER_AUTH_SECRET: "" };
 
   assert.throws(() => readAuthSettings(environment), /BETTER_AUTH_SECRET is not set/);
 });
 
-test("readAuthSettings refuses a short secret", () => {
+test("readAuthSettings refuses the secret when it is short", () => {
   const environment = { ...validEnvironment, BETTER_AUTH_SECRET: "too-short" };
 
   assert.throws(() => readAuthSettings(environment), /at least 32 characters/);
 });
 
-test("readAuthSettings refuses placeholder Google credentials", () => {
+test("readAuthSettings refuses the Google credentials when they are placeholders", () => {
   const environment = { ...validEnvironment, GOOGLE_CLIENT_ID: "change-me" };
 
   assert.throws(() => readAuthSettings(environment), /GOOGLE_CLIENT_ID is not set/);
 });
 
-test("readDatabaseUrl names the missing variable", () => {
+test("readDatabaseUrl names the variable when it is missing", () => {
   assert.throws(() => readDatabaseUrl({}), /DATABASE_URL is not set/);
 });
 
-test("readStorageRoot turns a relative folder into an absolute path", () => {
+test("readStorageRoot returns an absolute path when the folder is relative", () => {
   assert.equal(readStorageRoot({ STORAGE_ROOT: "../storage" }), path.resolve("../storage"));
 });
 
-test("readStorageRoot names the missing variable", () => {
+test("readStorageRoot names the variable when it is missing", () => {
   assert.throws(() => readStorageRoot({}), /STORAGE_ROOT is not set/);
 });
 
-test("readAiApiSettings returns the internal API address and token", () => {
+test("readAiApiSettings returns the internal API address and token when both are set", () => {
   const environment = { AI_API_URL: "http://127.0.0.1:8010", INTERNAL_API_TOKEN: "t".repeat(64) };
 
   assert.deepEqual(readAiApiSettings(environment), {
@@ -63,7 +64,7 @@ test("readAiApiSettings returns the internal API address and token", () => {
   });
 });
 
-test("readAiApiSettings refuses a placeholder token", () => {
+test("readAiApiSettings refuses the token when it is a placeholder", () => {
   const environment = {
     AI_API_URL: "http://127.0.0.1:8010",
     INTERNAL_API_TOKEN: "change-me-same-value-as-in-root-env",
@@ -72,8 +73,17 @@ test("readAiApiSettings refuses a placeholder token", () => {
   assert.throws(() => readAiApiSettings(environment), /INTERNAL_API_TOKEN is not set/);
 });
 
-test("readAiApiSettings refuses a short token", () => {
+test("readAiApiSettings refuses the token when it is short", () => {
   const environment = { AI_API_URL: "http://127.0.0.1:8010", INTERNAL_API_TOKEN: "short" };
 
   assert.throws(() => readAiApiSettings(environment), /at least 32 characters/);
+});
+
+test("readPrivacyContactEmail returns the address when it is set and null when it is not", () => {
+  assert.equal(
+    readPrivacyContactEmail({ PRIVACY_CONTACT_EMAIL: " owner@example.com " }),
+    "owner@example.com",
+  );
+  assert.equal(readPrivacyContactEmail({}), null);
+  assert.equal(readPrivacyContactEmail({ PRIVACY_CONTACT_EMAIL: "change-me" }), null);
 });

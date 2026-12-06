@@ -65,21 +65,21 @@ test("ignores files that are not sql when ordering migrations", () => {
   assert.deepEqual(ordered, ["001_first.sql"]);
 });
 
-test("refuses sql files that do not follow the naming rule", () => {
+test("migrations refuse sql files when they do not follow the naming rule", () => {
   assert.throws(
     () => orderMigrationFiles(["001_first.sql", "add-users.sql"]),
     /named like 001_description\.sql: add-users\.sql/,
   );
 });
 
-test("refuses two migration files with the same number", () => {
+test("migrations refuse the files when two have the same number", () => {
   assert.throws(
     () => orderMigrationFiles(["002_users.sql", "002_courses.sql"]),
     /share the number 2/,
   );
 });
 
-test("finds only migrations that were not applied yet, keeping their order", () => {
+test("migrations find only pending files, in order, when some were applied", () => {
   const pending = findPendingMigrations(
     ["001_first.sql", "002_second.sql", "003_third.sql"],
     ["001_first.sql"],
@@ -88,7 +88,7 @@ test("finds only migrations that were not applied yet, keeping their order", () 
   assert.deepEqual(pending, ["002_second.sql", "003_third.sql"]);
 });
 
-test("applies pending migrations in order and records each one", async () => {
+test("migrations apply pending files in order and record each one when they succeed", async () => {
   const directory = await createMigrationsDirectory({
     "002_second.sql": "SELECT 2;",
     "001_first.sql": "SELECT 1;",
@@ -113,7 +113,7 @@ test("applies nothing when run a second time", async () => {
   assert.equal(client.executedSql.filter((sql) => sql === "SELECT 1;").length, 1);
 });
 
-test("does not record a failed migration and keeps the ones before it", async () => {
+test("migrations keep the earlier files and do not record the failed one when one fails", async () => {
   const directory = await createMigrationsDirectory({
     "001_first.sql": "SELECT 1;",
     "002_broken.sql": "BROKEN SQL;",
@@ -133,7 +133,7 @@ test("releases the migration lock when a migration fails", async () => {
   assert.equal(client.lockHeld, false);
 });
 
-test("fills the embedding dimensions placeholder from the environment", () => {
+test("migrations fill the embedding dimensions placeholder when the setting is present", () => {
   const sql = fillPlaceholders("embedding vector({{EMBEDDING_DIMENSIONS}})", {
     EMBEDDING_DIMENSIONS: "384",
   });
@@ -141,7 +141,7 @@ test("fills the embedding dimensions placeholder from the environment", () => {
   assert.equal(sql, "embedding vector(384)");
 });
 
-test("refuses embedding dimensions that are missing, not whole or too large", () => {
+test("migrations refuse embedding dimensions when they are missing, not whole or too large", () => {
   for (const rawValue of [undefined, "", "abc", "1.5", "0", "2001", "384; DROP TABLE users"]) {
     assert.throws(
       () =>
@@ -152,7 +152,7 @@ test("refuses embedding dimensions that are missing, not whole or too large", ()
   }
 });
 
-test("refuses a placeholder it does not know", () => {
+test("migrations refuse a placeholder when they do not know it", () => {
   assert.throws(() => fillPlaceholders("{{DATABASE_URL}}", {}), /Unknown placeholder/);
 });
 

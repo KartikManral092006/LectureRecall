@@ -78,7 +78,10 @@ def test_parse_transcript_file_accepts_what_the_notebook_writes() -> None:
     [
         (["not", "an", "object"], "JSON object"),
         (changed_file(format_version=2), "format_version must be 1"),
-        ({k: v for k, v in VALID_FILE.items() if k != "asr_model"}, 'missing field "asr_model"'),
+        (
+            {name: value for name, value in VALID_FILE.items() if name != "asr_model"},
+            'missing field "asr_model"',
+        ),
         (changed_file(lecture_number="1"), '"lecture_number" has the wrong type'),
         (changed_file(lecture_number=True), '"lecture_number" has the wrong type'),
         (changed_file(lecture_number=0), "lecture_number must be 1 or more"),
@@ -149,6 +152,18 @@ def test_import_transcript_refuses_while_the_lecture_is_being_transcribed(
     connection.execute("UPDATE jobs SET status = 'running', attempts = 1 WHERE id = %s", [job_id])
 
     with pytest.raises(TranscriptFileError, match="transcribe job is running"):
+        import_transcript(connection, parse_transcript_file(copy.deepcopy(VALID_FILE)))
+
+    assert saved_segments(connection, lecture_id, "large-v3") == []
+
+
+def test_import_transcript_refuses_while_a_chunk_and_embed_job_is_running(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    job_id = create_job(connection, lecture_id, "chunk_and_embed")
+    connection.execute("UPDATE jobs SET status = 'running', attempts = 1 WHERE id = %s", [job_id])
+
+    with pytest.raises(TranscriptFileError, match="chunk_and_embed job is running"):
         import_transcript(connection, parse_transcript_file(copy.deepcopy(VALID_FILE)))
 
     assert saved_segments(connection, lecture_id, "large-v3") == []

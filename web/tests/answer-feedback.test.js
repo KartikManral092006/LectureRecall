@@ -60,7 +60,7 @@ test("feedback route returns 403 without querying when the answer id is malforme
   assert.deepEqual(lookups, []);
 });
 
-test("feedback route rejects a rating other than 1 or -1 with 400", async () => {
+test("feedback route returns 400 when the rating is not 1 or -1", async () => {
   for (const body of [{ rating: 0 }, { rating: "1" }, { rating: 5 }, {}, "not json"]) {
     const { response, saved } = await respond({ body });
 
@@ -70,7 +70,7 @@ test("feedback route rejects a rating other than 1 or -1 with 400", async () => 
   }
 });
 
-test("feedback route saves a thumbs down for the signed-in user", async () => {
+test("feedback route saves a thumbs down for the signed-in user when they rate their answer", async () => {
   const { response, saved } = await respond({ body: { rating: -1 } });
 
   assert.equal(response.status, 200);
@@ -78,7 +78,7 @@ test("feedback route saves a thumbs down for the signed-in user", async () => {
   assert.deepEqual(saved, [{ answerId: 55, userId: 3, rating: -1 }]);
 });
 
-test("findAnswerForMember looks the answer up only among the user's answers in their courses", async () => {
+test("findAnswerForMember finds the answer only when it is the user's own in one of their courses", async () => {
   const queries = [];
   const database = {
     async query(sql, parameters) {
@@ -101,7 +101,7 @@ test("findAnswerForMember returns null when no row matches", async () => {
   assert.equal(await findAnswerForMember(database, 3, 99), null);
 });
 
-test("saveAnswerFeedback replaces an earlier rating by the same user", async () => {
+test("saveAnswerFeedback replaces the earlier rating when the same user rates again", async () => {
   const queries = [];
   const database = {
     async query(sql, parameters) {

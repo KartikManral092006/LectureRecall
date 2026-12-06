@@ -1,7 +1,9 @@
+import http.client
 import io
 import json
 import urllib.error
 import urllib.request
+from decimal import Decimal
 from email.message import Message
 from typing import Any
 
@@ -12,8 +14,10 @@ from ai_service.llm import (
     GroqClient,
     LLMResponse,
     LLMUnavailableError,
+    llm_client_for,
     post_json,
 )
+from ai_service.settings import LLMSettings
 
 GROQ_REPLY = {
     "model": "openai/gpt-oss-120b",
@@ -118,3 +122,51 @@ def test_post_json_raises_unavailable_with_the_provider_message_on_an_error_stat
 def test_post_json_raises_unavailable_when_nothing_listens() -> None:
     with pytest.raises(LLMUnavailableError, match="Could not get an answer"):
         post_json("http://127.0.0.1:9/chat", {}, {}, 2.0)
+
+
+class UnreadableBody(io.BytesIO):
+    def read(self, size: int | None = -1) -> bytes:
+        raise http.client.IncompleteRead(b"")
+
+
+def test_post_json_raises_unavailable_when_the_error_body_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def answer_with_broken_body(request: urllib.request.Request, timeout: float) -> None:
+        raise urllib.error.HTTPError(
+            request.full_url, 503, "Service Unavailable", Message(), UnreadableBody()
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", answer_with_broken_body)
+
+    with pytest.raises(
+        LLMUnavailableError, match="status 503: the error details could not be read"
+    ):
+        post_json(GROQ_CHAT_COMPLETIONS_URL, {}, {}, 5.0)
+
+
+def test_post_json_raises_unavailable_when_the_connection_breaks_mid_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def answer_with_bad_status_line(request: urllib.request.Request, timeout: float) -> None:
+        raise http.client.BadStatusLine("garbage")
+
+    monkeypatch.setattr(urllib.request, "urlopen", answer_with_bad_status_line)
+
+    with pytest.raises(LLMUnavailableError, match="Could not get an answer"):
+        post_json(GROQ_CHAT_COMPLETIONS_URL, {}, {}, 5.0)
+
+
+def test_llm_client_for_returns_groq_with_the_model_only_when_a_key_is_set() -> None:
+    settings = LLMSettings(
+        api_key="test-key-not-real",
+        model="openai/gpt-oss-120b",
+        input_price_per_million_tokens=Decimal("0.15"),
+        output_price_per_million_tokens=Decimal("0.60"),
+    )
+
+    client = llm_client_for(settings)
+
+    assert llm_client_for(None) is None
+    assert isinstance(client, GroqClient)
+    assert client.model == "openai/gpt-oss-120b"
