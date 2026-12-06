@@ -5,6 +5,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from ai_service.lectures import mark_lecture_failed
+from ai_service.settings import PIPELINE_JOB_KINDS
 
 STALE_AFTER_SECONDS = 120
 FIRST_RETRY_DELAY_SECONDS = 60
@@ -31,7 +32,7 @@ UPDATE jobs
  WHERE status = 'running'
    AND updated_at < now() - make_interval(secs => %s)
    AND attempts >= max_attempts
-RETURNING id, lecture_id
+RETURNING id, lecture_id, kind
 """
 
 REQUEUE_STALE_JOBS_SQL = """
@@ -79,8 +80,8 @@ def release_stale_jobs(
         failed_rows = connection.execute(
             FAIL_EXHAUSTED_STALE_JOBS_SQL, [STALE_JOB_ERROR, stale_after_seconds]
         ).fetchall()
-        for _, lecture_id in failed_rows:
-            mark_lecture_failed(connection, lecture_id)
+        for _, lecture_id, kind in failed_rows:
+            mark_lecture_failed_after(connection, kind, lecture_id)
         requeued_rows = connection.execute(
             REQUEUE_STALE_JOBS_SQL, [STALE_JOB_ERROR, stale_after_seconds]
         ).fetchall()
@@ -88,6 +89,11 @@ def release_stale_jobs(
         requeued_job_ids=[row[0] for row in requeued_rows],
         failed_job_ids=[row[0] for row in failed_rows],
     )
+
+
+def mark_lecture_failed_after(connection: psycopg.Connection, kind: str, lecture_id: int) -> None:
+    if kind in PIPELINE_JOB_KINDS:
+        mark_lecture_failed(connection, lecture_id)
 
 
 def retry_delay_seconds(attempts: int) -> int:
@@ -108,7 +114,7 @@ def record_failure(connection: psycopg.Connection, job: Job, error_message: str)
                     WHERE id = %s AND status = 'running' AND attempts = %s""",
                 [shorten_error(error_message), job.id, job.attempts],
             )
-            mark_lecture_failed(connection, job.lecture_id)
+            mark_lecture_failed_after(connection, job.kind, job.lecture_id)
         return
     connection.execute(
         """UPDATE jobs

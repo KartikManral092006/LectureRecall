@@ -4,7 +4,7 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 6. Imported lectures are transcribed with faster-whisper by a background
+**Status:** Phase 7. Imported lectures are transcribed with faster-whisper by a background
 worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
 the video: the line being spoken is highlighted, and clicking a line jumps there. Transcripts are
 split into chunks of about 45 seconds and indexed for keyword (BM25 on romanized text, so
@@ -14,7 +14,9 @@ answer is "not covered in these lectures" without calling the LLM; otherwise the
 to an LLM (Groq, `openai/gpt-oss-120b`) that may only use them and must cite one for every
 sentence. Each citation is a chip like "Lecture 12, 14:32" that plays the lecture from there.
 Answers without valid citations, over the daily limits or while the LLM is unavailable fall back
-to search results. Two evaluations are built: transcription models on hand-transcribed clips
+to search results. Teachers can generate study notes and a practice quiz for each lecture; every
+note point and question cites the lecture moment it came from, and students see an item only
+after a teacher has approved it. Two evaluations are built: transcription models on hand-transcribed clips
 (Phase 2B) and search modes and chunk sizes on real student questions (Phase 3B), plus a script
 that tunes the refusal threshold on the dev questions, a comparison of the base and a fine-tuned
 embedding model (Phase 5), and an answer evaluation with an LLM judge checked against the owner's
@@ -105,6 +107,29 @@ python -m eval.answers.tune_refusal
 
 It searches only the dev questions (no LLM calls) and writes the suggested threshold to
 `eval/results/refusal/<UTC time>/summary.md`. Set it in `AnswerConfig` in `ai_service/answers.py`.
+
+## Notes and quizzes
+
+A teacher of the course opens a lecture, clicks "Review notes and quiz", ticks that the lecturer
+agreed to sending the transcript to the AI provider ([docs/permissions.md](docs/permissions.md)
+must say so), and clicks "Generate notes and quiz". The lecture must be searchable first. The
+worker then writes drafts in the background:
+
+- notes: headings and key points, about six minutes of lecture per LLM call; a point is kept only
+  if every sentence cites a transcript excerpt it was given;
+- a quiz: 5 to 10 multiple-choice questions with exactly one correct option, no duplicate
+  options, a one-line explanation and a cited excerpt.
+
+The worker generates only when `LLM_API_KEY` is set in `.env`. After changing `.env` or the
+code, rebuild and restart it with `docker compose up --build -d ai_worker`. It pauses 20 seconds
+between LLM calls, and a notes job makes one call per eight chunks of the lecture, so check your
+Groq plan's daily limits before generating for many lectures.
+
+On the review page the teacher edits, approves or deletes each item. The page counts how many
+items were edited by a teacher, a simple measure of generation quality. Students see approved
+notes on the lecture page, where each point's timestamp plays the video from there, and approved
+questions on the lecture's quiz page, which shows the score at the end and links every question
+to the moment in the lecture that explains it.
 
 ## Transcription evaluation
 

@@ -161,6 +161,13 @@ lecturerecall/
 │   ├── answers.py              AnswerConfig and the answer flow (DECISIONS 054, 060 to 062)
 │   ├── answer_store.py         answer rows, citations, cache lookup, limit counts
 │   ├── embed_chunks.py         embeds existing chunks with another model (DECISIONS 068)
+│   ├── json_reply.py           reads one JSON object from an LLM reply (notes, quiz, judge)
+│   ├── job_context.py          JobContext, require_llm, pause_between_llm_calls
+│   ├── notes_prompt.py         notes prompt and per-point citation check (DECISIONS 080)
+│   ├── quiz_prompt.py          quiz prompt and per-question checks (DECISIONS 081)
+│   ├── study_store.py          a lecture's chunks; draft notes and questions (DECISIONS 082)
+│   ├── generate_notes_job.py   generate_notes job, batches of 8 chunks (DECISIONS 079, 080)
+│   ├── generate_quiz_job.py    generate_quiz job, 5 to 10 questions (DECISIONS 079, 081)
 │   ├── training/               fine-tuning (Phase 5, host only): generate_questions, leakage,
 │   │                           build_training_set, train_embeddings (self-contained, notebook)
 │   └── tests/
@@ -207,10 +214,10 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `INTERNAL_API_TOKEN`         | ai_api, web        | shared secret, at least 32 characters       |
 | `STORAGE_ROOT`               | all                | folder holding videos and audio             |
 | `ASR_MODEL`                  | worker             | faster-whisper model name (Phase 2A)        |
-| `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027)    |
+| `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027, 079) |
 | `EMBEDDING_MODEL`            | api, worker        | sentence-transformers model (Phase 3A)      |
 | `RERANKER_MODEL`             | api                | cross-encoder model (Phase 3A)              |
-| `LLM_API_KEY`, `LLM_MODEL`   | api, training, eval | optional key (none: answers are search results only, DECISIONS 063) and model |
+| `LLM_API_KEY`, `LLM_MODEL`   | api, worker, training, eval | optional key (none: answers are search results only, DECISIONS 063; the worker skips notes and quizzes, 079) and model |
 | `JUDGE_MODEL`                | eval               | LLM-as-judge model (Phase 6)                |
 | `LLM_INPUT_PRICE_PER_MTOK`   | api, eval          | USD per million input tokens                |
 | `LLM_OUTPUT_PRICE_PER_MTOK`  | api, eval          | USD per million output tokens               |
@@ -265,8 +272,8 @@ retrieval_config), so a cached answer stops being used as soon as the course's i
   Members are added by email with `npm run add-member`, before or after their first sign-in.
 - `getCurrentUser()` (`web/lib/current-user.js`) is the only way code learns who is signed in.
   It returns `{ id, name, email, imageUrl }` with a numeric id, or null.
-- Access rules are plain functions in `web/lib/access.js` (`canViewCourse`, `canReviewQuizzes`,
-  `checkCourseAccess`). Pages call `requireCourseMemberForPage`; route handlers call
+- Access rules are plain functions in `web/lib/access.js` (`canViewCourse`,
+  `canReviewNotesAndQuizzes`, `checkCourseAccess`). Pages call `requireCourseMemberForPage`; route handlers call
   `checkCourseAccessForRoute` and return `accessDeniedResponse(access)` when it is not allowed
   (`web/lib/course-access.js`), or pass `courseAccessDependencies()` to a tested lib function
   that calls `checkCourseAccess` first (the search route, `web/lib/search.js`). Every page and
@@ -283,6 +290,12 @@ retrieval_config), so a cached answer stops being used as soon as the course's i
   ai_api the course id from the membership and the user id from the session. Feedback
   (`POST /api/answers/[answerId]/feedback`) looks the answer up only among the signed-in user's own
   answers in courses they are a member of; anything else is 403 (DECISIONS 063).
+- Notes and quizzes (DECISIONS 078, 083, 084): `POST /api/lectures/[lectureId]/generate` is for
+  teachers of the lecture's course only, and needs `confirmTranscriptSharing: true`.
+  `PATCH`/`DELETE` on `/api/notes/[noteId]` and `/api/quiz-questions/[questionId]` find the item
+  only through a teacher membership of its course (`web/lib/study-review.js`); anything else is
+  403. The review page (`/lectures/[lectureId]/review`) calls `forbidden()` for non-teachers.
+  Student-facing pages load notes and questions with `APPROVED_ONLY`, so drafts never reach them.
 
 ## LLM client
 
@@ -407,6 +420,7 @@ curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "content-type: applicatio
 python -m eval.answers.run                   (dev answers + labeling sheet; LLM calls: ask first)
 python -m eval.answers.validate_judge        (judge vs owner labels; LLM calls: ask first)
 python -m eval.final --judge-validation eval/results/judge/<UTC time>   (test set, once)
+docker compose up --build -d ai_worker   (after code or .env changes; with LLM_API_KEY it also generates notes and quizzes that teachers ask for)
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

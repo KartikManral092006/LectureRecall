@@ -4,6 +4,12 @@
   margin-top: var(--space-medium);
 }
 
+.main {
+  display: grid;
+  gap: var(--space-medium);
+  align-content: start;
+}
+
 .video {
   display: block;
   width: 100%;

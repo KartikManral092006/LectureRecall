@@ -73,6 +73,14 @@ export function lecturePagePath(lectureId, startSeconds = 0) {
   return `/lectures/${lectureId}`;
 }
 
+export function lectureQuizPath(lectureId) {
+  return `/lectures/${lectureId}/quiz`;
+}
+
+export function lectureReviewPath(lectureId) {
+  return `/lectures/${lectureId}/review`;
+}
+
 export function lectureVideoUrl(lectureId) {
   return `/api/lectures/${lectureId}/video`;
 }

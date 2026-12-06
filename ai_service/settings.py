@@ -6,7 +6,9 @@ from decimal import Decimal, InvalidOperation
 PLACEHOLDER_PREFIX = "change-me"
 MINIMUM_TOKEN_LENGTH = 32
 LARGEST_INDEXABLE_DIMENSIONS = 2000
-WORKER_JOB_KINDS = ("extract_audio", "transcribe", "chunk_and_embed")
+PIPELINE_JOB_KINDS = ("extract_audio", "transcribe", "chunk_and_embed")
+GENERATION_JOB_KINDS = ("generate_notes", "generate_quiz")
+WORKER_JOB_KINDS = PIPELINE_JOB_KINDS + GENERATION_JOB_KINDS
 
 
 class SettingsError(Exception):
@@ -20,20 +22,21 @@ class EmbeddingSettings:
 
 
 @dataclass(frozen=True)
+class LLMSettings:
+    api_key: str = field(repr=False)
+    model: str
+    input_price_per_million_tokens: Decimal
+    output_price_per_million_tokens: Decimal
+
+
+@dataclass(frozen=True)
 class WorkerSettings:
     database_url: str
     storage_root: str
     job_kinds: tuple[str, ...]
     asr_model: str | None
     embedding: EmbeddingSettings | None
-
-
-@dataclass(frozen=True)
-class LLMSettings:
-    api_key: str = field(repr=False)
-    model: str
-    input_price_per_million_tokens: Decimal
-    output_price_per_million_tokens: Decimal
+    llm: LLMSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -70,10 +73,16 @@ def read_internal_api_token(environment: Mapping[str, str]) -> str:
     return token
 
 
-def read_worker_job_kinds(environment: Mapping[str, str]) -> tuple[str, ...]:
+def default_job_kinds(llm: LLMSettings | None) -> tuple[str, ...]:
+    return WORKER_JOB_KINDS if llm is not None else PIPELINE_JOB_KINDS
+
+
+def read_worker_job_kinds(
+    environment: Mapping[str, str], llm: LLMSettings | None = None
+) -> tuple[str, ...]:
     raw_value = environment.get("WORKER_JOB_KINDS", "").strip()
     if not raw_value:
-        return WORKER_JOB_KINDS
+        return default_job_kinds(llm)
     kinds = tuple(kind.strip() for kind in raw_value.split(",") if kind.strip())
     unknown_kinds = [kind for kind in kinds if kind not in WORKER_JOB_KINDS]
     if unknown_kinds or not kinds:
@@ -159,14 +168,27 @@ def read_question_limits(environment: Mapping[str, str]) -> QuestionLimits:
     )
 
 
+def worker_llm_settings(job_kinds: tuple[str, ...], llm: LLMSettings | None) -> LLMSettings | None:
+    if not any(kind in GENERATION_JOB_KINDS for kind in job_kinds):
+        return None
+    if llm is None:
+        raise SettingsError(
+            "WORKER_JOB_KINDS includes generate_notes or generate_quiz, but LLM_API_KEY is not "
+            "set. Set it, or leave those kinds out."
+        )
+    return llm
+
+
 def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerSettings:
-    job_kinds = read_worker_job_kinds(environment)
+    available_llm = read_llm_settings(environment)
+    job_kinds = read_worker_job_kinds(environment, available_llm)
     return WorkerSettings(
         database_url=read_required_setting(environment, "DATABASE_URL"),
         storage_root=read_required_setting(environment, "STORAGE_ROOT"),
         job_kinds=job_kinds,
         asr_model=read_asr_model(environment, job_kinds),
         embedding=read_worker_embedding_settings(environment, job_kinds),
+        llm=worker_llm_settings(job_kinds, available_llm),
     )
 
 

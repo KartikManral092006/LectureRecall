@@ -278,6 +278,7 @@ def make_context(
     database_url: str = "postgresql://unused",
     window_seconds: float = 60.0,
     embedder: FakeEmbedder | None = None,
+    llm: FakeLLMClient | None = None,
 ) -> JobContext:
     speech_model = model or FakeWhisperModel()
     embedding_model = (embedder or FakeEmbedder()).model()
@@ -290,4 +291,6 @@ def make_context(
         run_program=run_program or (lambda arguments: None),
         glossary_folder=glossary_folder or storage_root / "no-glossary",
         transcription_window_seconds=window_seconds,
+        llm=llm,
+        seconds_between_llm_calls=0.0,
     )

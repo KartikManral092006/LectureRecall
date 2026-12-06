@@ -128,6 +128,23 @@ def test_record_failure_fails_the_job_and_the_lecture_after_the_last_attempt(
     assert lecture_status == "failed"
 
 
+def test_record_failure_leaves_the_lecture_alone_when_a_generation_job_fails_for_good(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    connection.execute("UPDATE lectures SET status = 'indexed' WHERE id = %s", [lecture_id])
+    job_id = create_job(connection, lecture_id, "generate_quiz")
+    connection.execute("UPDATE jobs SET attempts = 2 WHERE id = %s", [job_id])
+    last_attempt = claim_next_job(connection, ("generate_quiz",))
+
+    record_failure(connection, last_attempt, "QuizGenerationError: too few questions")
+
+    assert job_row(connection, job_id)["status"] == "failed"
+    lecture_status = connection.execute(
+        "SELECT status FROM lectures WHERE id = %s", [lecture_id]
+    ).fetchone()[0]
+    assert lecture_status == "indexed"
+
+
 def test_record_failure_keeps_long_error_messages_short(
     connection: psycopg.Connection, lecture_id: int
 ) -> None:

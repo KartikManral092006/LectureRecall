@@ -11,7 +11,7 @@ export function canViewCourse(membership) {
   return membership !== null && COURSE_ROLES.includes(membership.role);
 }
 
-export function canReviewQuizzes(membership) {
+export function canReviewNotesAndQuizzes(membership) {
   return membership !== null && membership.role === "teacher";
 }
 

@@ -9,6 +9,8 @@ from faster_whisper import WhisperModel
 from ai_service.chunk_and_embed_job import run_chunk_and_embed
 from ai_service.embeddings import EmbeddingModel
 from ai_service.extract_audio_job import run_extract_audio
+from ai_service.generate_notes_job import run_generate_notes
+from ai_service.generate_quiz_job import run_generate_quiz
 from ai_service.heartbeat import keep_job_alive
 from ai_service.job_context import JobContext
 from ai_service.job_queue import (
@@ -18,9 +20,10 @@ from ai_service.job_queue import (
     release_stale_jobs,
     requeue_after_stop,
 )
+from ai_service.llm import GroqClient, LLMClient
 from ai_service.programs import run_program
 from ai_service.search_models import load_embedding_model
-from ai_service.settings import load_worker_settings
+from ai_service.settings import WorkerSettings, load_worker_settings
 from ai_service.transcribe_job import run_transcribe
 from ai_service.transcription import StopRequestedError, load_whisper_model
 
@@ -30,6 +33,8 @@ JOB_HANDLERS = {
     "extract_audio": run_extract_audio,
     "transcribe": run_transcribe,
     "chunk_and_embed": run_chunk_and_embed,
+    "generate_notes": run_generate_notes,
+    "generate_quiz": run_generate_quiz,
 }
 
 logger = logging.getLogger("ai_service.worker")
@@ -94,6 +99,12 @@ def take_next_job(connection: psycopg.Connection, job_kinds: tuple[str, ...]) ->
     return claim_next_job(connection, job_kinds)
 
 
+def llm_client_for(settings: WorkerSettings) -> LLMClient | None:
+    if settings.llm is None:
+        return None
+    return GroqClient(api_key=settings.llm.api_key, model=settings.llm.model)
+
+
 def run_until_stopped(context: JobContext, idle_wait_seconds: float = IDLE_WAIT_SECONDS) -> None:
     while not context.stop_requested.is_set():
         job = take_next_job(context.connection, context.settings.job_kinds)
@@ -112,10 +123,11 @@ def main() -> None:
         server_version = connection.execute("SHOW server_version").fetchone()[0]
         logger.info("connected to postgres %s", server_version)
         logger.info(
-            "worker started: job kinds %s, speech model %s, embedding model %s",
+            "worker started: job kinds %s, speech model %s, embedding model %s, LLM %s",
             ", ".join(settings.job_kinds),
             settings.asr_model or "not needed",
             settings.embedding.model if settings.embedding else "not needed",
+            settings.llm.model if settings.llm else "not needed",
         )
         context = JobContext(
             connection=connection,
@@ -124,6 +136,7 @@ def main() -> None:
             load_speech_model=load_cached_speech_model,
             load_embedding_model=load_cached_embedding_model,
             run_program=run_program,
+            llm=llm_client_for(settings),
         )
         run_until_stopped(context)
     logger.info("worker stopped")

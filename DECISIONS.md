@@ -1478,3 +1478,179 @@ student.
 - **Alternative:** separate final commands per area, which would use the test set several times.
 - **Trade-off:** changing the configuration for the final means changing the app's code first.
   That is intended: the test result must describe the deployed system.
+
+## 078: A teacher starts generation and confirms transcript sharing
+
+**Phase 7.** Notes and quizzes are generated only when a teacher of the course asks, on the review
+page (`/lectures/<id>/review`).
+
+- The button calls `POST /api/lectures/<id>/generate`. The route checks, in order:
+  - signed in (401);
+  - a member of the lecture's course (403, the same message as for a missing lecture);
+  - a teacher of that course (403);
+  - the lecture is `indexed`, because generation reads its search chunks (409);
+  - the body has `confirmTranscriptSharing: true` (400).
+- Then it queues one `generate_notes` and one `generate_quiz` job (202). A kind that is already
+  queued or running is skipped, by the same partial unique index as every other job (022).
+- The checkbox says the lecturer agreed to sending this transcript to the AI provider. Generation
+  sends the transcript to Groq, which docs/permissions.md must allow (CLAUDE.md, Privacy). The app
+  cannot read that file; the checkbox makes the teacher confirm it for each lecture.
+- Nothing is generated automatically after indexing.
+- **Alternatives:**
+  - Queue both jobs when chunk_and_embed finishes. This sends every lecture to the provider
+    without anyone deciding to, and spends the free plan's daily tokens on lectures nobody
+    reviews.
+  - A command-line script, like `generate_questions` (064). That leaves the teacher out of the
+    loop.
+- **Trade-off:** one click per lecture.
+
+## 079: Generation jobs run in the worker, only with an LLM key, and never fail the lecture
+
+**Phase 7.**
+
+- **Which worker takes them:** without `WORKER_JOB_KINDS`, the worker runs the generation kinds
+  only when `LLM_API_KEY` is set (`default_job_kinds`). Listing a generation kind explicitly
+  without a key stops the worker at start with a message (`worker_llm_settings`). With a key, it
+  builds one `GroqClient` and passes it in `JobContext.llm`.
+- **Pacing:** `pause_between_llm_calls` waits 20 seconds between the calls of one job, as in 064.
+  A stop signal during the wait puts the job back in the queue without counting the attempt.
+- **Failures:** retries and backoff are the queue's (022). A provider error (`LLMUnavailableError`,
+  for example a 429), an unreadable reply or too few valid quiz questions fails the attempt. When
+  the last attempt fails, only the job is `failed`. The lecture keeps its status
+  (`mark_lecture_failed_after` marks lectures failed for pipeline kinds only): the lecture is
+  still searchable, so marking it failed would be wrong.
+- The review page shows each kind's latest job: waiting, generating, waiting to retry, failed
+  with its last error, or done.
+- **Alternatives:** generating in ai_api while the teacher waits. A notes job makes several calls
+  20 seconds apart, longer than a request should take, and ai_api must stay small (CLAUDE.md,
+  Architecture).
+- **Trade-off:** the teacher reloads the review page (the "Check progress" button) to see
+  progress.
+
+## 080: Notes: batches of eight chunks, each point checked on its own
+
+**Phase 7.** `ai_service/generate_notes_job.py` and `ai_service/notes_prompt.py`.
+
+- **Batches:** the lecture's `45s_overlap5s` chunks (the ones search uses) are sent in batches of
+  eight. That is about six minutes of lecture per call, which keeps each prompt well inside the
+  model's context and output limit (1,500 tokens).
+- **Reply format:** the model replies with JSON, `{"sections": [{"heading", "points": [...]}]}`,
+  1 to 3 sections of 2 to 5 points. It writes in English, keeping technical terms as the lecturer
+  used them.
+- **Citations:** every sentence ends with excerpt numbers like `[2]`.
+- **Each point is checked on its own** with the answers' citation validator (060), against that
+  batch's excerpt numbers:
+  - Citations to numbers that were not given are removed.
+  - A point is dropped if, after that, it has no citation or any sentence lacks one.
+  - A point is also dropped if it is not text or is over 400 characters.
+  - Every point of a section without a usable heading is dropped.
+  - The log counts the dropped points.
+- **What is stored:** the point without its citation marks, linked to the earliest chunk it cites,
+  whose start time becomes its timestamp.
+- **Saving:** each batch's points are saved in the same transaction as the job's progress
+  (`{"chunk_ids_sha256", "next_batch"}`), so a retried or interrupted job continues at the batch
+  that failed. If the lecture's chunks changed since then (another sha256), it starts again from
+  batch 0. An unreadable reply fails the attempt and that batch is retried.
+- **Excerpts:** HTML-escaped and presented as content, never instructions (CLAUDE.md, Security).
+- **Alternatives:**
+  - The whole lecture in one call. For a long lecture that is a very long prompt and output, and
+    one bad reply loses everything.
+  - Plain-text notes parsed by line. JSON makes the structure checkable.
+- **Trade-off:** sections are per batch, so a topic that crosses two batches can appear under two
+  similar headings. The teacher can edit headings. On the lecture page, consecutive points with
+  the same heading are shown together.
+
+## 081: Quizzes: spread excerpts, up to three calls, strict per-question checks
+
+**Phase 7.** `ai_service/generate_quiz_job.py` and `ai_service/quiz_prompt.py`.
+
+- **Excerpts:** each call gets 10 excerpts spread evenly over the lecture (all of them for a short
+  lecture). The next call shifts the selection by a third of the spacing, so it sees different
+  parts of the lecture.
+- **Calls:** each call asks for 8 questions. The job makes up to 3 calls and stops as soon as it
+  has at least 5 valid questions.
+- **Checks on each question** (`question_problem`). A question that fails one is dropped and its
+  reason counted:
+  - it has question text;
+  - the cited excerpt is a whole number among the excerpts given (so the cited chunk exists);
+  - it has 2 to 6 options, each with text and a true/false `correct`;
+  - exactly one option is correct;
+  - no two options are the same after lowercasing and removing punctuation;
+  - the explanation is one line;
+  - the question was not already asked in this job.
+  An unreadable reply counts as one dropped reply.
+- **Keeping questions:** the first 10 valid questions are kept, in lecture order of their cited
+  chunk. With fewer than 5, the attempt fails with every drop reason in the error, and nothing is
+  saved.
+- **Saving:** the quiz is saved in one transaction with the job's completion. It is short (one to
+  three calls), so it needs no resume point.
+- Options are stored as text with the index of the correct one (`options`, `correct_option`). The
+  model marks the correct option itself instead of giving an index, which avoids off-by-one
+  answers.
+- **Alternatives:** one call for the whole lecture (too long); one question per chunk (many calls
+  for a 10-question quiz).
+- **Trade-off:** the 5 to 10 range and the three calls are chosen by reasoning, not measured.
+  The teacher's edit count (083) is the first measure of quality.
+
+## 082: Generating again replaces drafts only
+
+**Phase 7.** A new notes job deletes the lecture's draft notes together with its first batch. A
+new quiz job deletes the draft questions together with saving the new ones. Approved items are
+never deleted by a job. New items are numbered after the lecture's existing items, so approved
+items keep their place.
+
+- **Alternative:** replacing everything. That throws away a teacher's approvals and edits.
+- **Trade-off:** approved items and new drafts can overlap; the teacher deletes the duplicates.
+  If a notes job fails for good after some batches, the drafts from those batches stay until the
+  next generation.
+
+## 083: Teacher review: edit, approve or delete each item; edits are counted
+
+**Phase 7.**
+
+- **Routes:** `PATCH` and `DELETE` on `/api/notes/<id>` and `/api/quiz-questions/<id>`.
+- **Who may use them:** the item is looked up only through a `teacher` membership of its
+  lecture's course (`findNoteForTeacher`, `findQuizQuestionForTeacher`).
+  - A student, a teacher of another course and a missing item all get the same 403, so ids are
+    not revealed.
+  - Signed out gets 401.
+  - A malformed id gets 403 without a query.
+- **A PATCH changes either the status or the text, never both:**
+  - `{"status": "approved" | "draft"}`;
+  - for a note, `{"heading", "point"}`;
+  - for a question, `{"question", "options", "correctOption", "explanation"}`.
+  An edited question is checked like a generated one: 2 to 6 different options, the correct
+  index among them, a one-line explanation.
+- **Counting edits:** `edited_by` is set to the teacher only when an edit really changes the
+  content (SQL `IS DISTINCT FROM`). Approving does not set it, and saving an unchanged form does
+  not set it.
+- **The review page** shows, for notes and for questions: the total, how many are approved and
+  how many were edited by a teacher. "Edited by a teacher: N" is the owner's quality measure for
+  the Phase 7 checkpoint.
+- **Delete** asks for a second click. A deleted item is gone; it is not counted.
+- `canReviewQuizzes` is renamed `canReviewNotesAndQuizzes`, because it covers both.
+- **Alternatives:** approving a whole lecture at once (it hides how many items were checked); a
+  separate `edited` flag (the existing `edited_by` already says who edited).
+- **Trade-off:** deleted items are not in the count. The owner records those by hand when doing
+  the checkpoint.
+
+## 084: Students see approved items only; quiz answers reach the browser
+
+**Phase 7.**
+
+- **Students see approved items only.** The lecture page and the quiz page load notes and
+  questions with `APPROVED_ONLY`, so the database returns approved items only. Drafts never
+  reach a student's browser. Teachers see the same student view there, and the review page shows
+  everything.
+- **Notes** appear on the lecture page under the video, grouped by heading. Each point's
+  timestamp button plays the video from that moment.
+- **The quiz page** (`/lectures/<id>/quiz`) shows all approved questions. After every question
+  is answered, "Show my score" gives the score at the end. Each question then shows the correct
+  answer, the explanation and a link to the lecture moment of its cited chunk
+  (`/lectures/<id>?t=<seconds>`).
+- **Quiz answers reach the browser.** The quiz is scored in the browser, so the correct answers
+  are in the page. It is practice: nothing is stored and nothing counts.
+- **Alternatives:** scoring on the server and storing attempts. That needs a table, a route and
+  a privacy note for something that is not graded.
+- **Trade-off:** a student who reads the page source sees the answers. That only spoils their
+  own practice.

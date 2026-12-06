@@ -1,10 +1,10 @@
 import hashlib
 import html
 import json
-import re
 from dataclasses import dataclass
 
 from ai_service.answer_prompt import excerpt_block
+from ai_service.json_reply import ReplyFormatError, is_whole_number, read_json_object
 from ai_service.llm import LLMClient, LLMResponse
 from ai_service.search import ChunkDetails
 
@@ -24,7 +24,6 @@ JUDGE_CRITERIA = {
 JUDGE_REPLY_EXAMPLE = json.dumps(
     {criterion: {"score": 1, "reason": "..."} for criterion in JUDGE_CRITERIA}
 )
-CODE_FENCE_PATTERN = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 
 
 def criteria_lines() -> list[str]:
@@ -58,10 +57,8 @@ JUDGE_SYSTEM_PROMPT = "\n".join(
 JUDGE_SYSTEM_PROMPT_SHA256 = hashlib.sha256(JUDGE_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
 
 
-class JudgementFormatError(Exception):
-    def __init__(self, problems: list[str]) -> None:
-        super().__init__("; ".join(problems))
-        self.problems = problems
+class JudgementFormatError(ReplyFormatError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -130,14 +127,8 @@ def judge_retry_prompt(first_prompt: str, previous_reply: str, problems: list[st
     )
 
 
-def without_code_fence(text: str) -> str:
-    stripped = text.strip()
-    match = CODE_FENCE_PATTERN.match(stripped)
-    return match.group(1) if match else stripped
-
-
 def is_zero_or_one(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value in (0, 1)
+    return is_whole_number(value) and value in (0, 1)
 
 
 def reason_problems(criterion: str, reason: object) -> list[str]:
@@ -177,11 +168,9 @@ def document_problems(document: dict[str, object]) -> list[str]:
 
 def parse_judgement(text: str) -> Judgement:
     try:
-        document = json.loads(without_code_fence(text))
-    except json.JSONDecodeError as error:
-        raise JudgementFormatError([f"The reply is not valid JSON: {error.msg}."]) from error
-    if not isinstance(document, dict):
-        raise JudgementFormatError(["The reply must be one JSON object."])
+        document = read_json_object(text)
+    except ReplyFormatError as error:
+        raise JudgementFormatError(error.problems) from error
     problems = document_problems(document)
     if problems:
         raise JudgementFormatError(problems)

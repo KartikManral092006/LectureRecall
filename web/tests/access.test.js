@@ -5,7 +5,7 @@ import {
   NOT_A_MEMBER_MESSAGE,
   SIGN_IN_REQUIRED_MESSAGE,
   accessDeniedResponse,
-  canReviewQuizzes,
+  canReviewNotesAndQuizzes,
   canViewCourse,
   checkCourseAccess,
   checkLectureAccess,
@@ -44,10 +44,10 @@ test("canViewCourse refuses an unknown role", () => {
   assert.equal(canViewCourse({ ...student, role: "visitor" }), false);
 });
 
-test("canReviewQuizzes allows only teachers", () => {
-  assert.equal(canReviewQuizzes(teacher), true);
-  assert.equal(canReviewQuizzes(student), false);
-  assert.equal(canReviewQuizzes(null), false);
+test("canReviewNotesAndQuizzes allows only teachers", () => {
+  assert.equal(canReviewNotesAndQuizzes(teacher), true);
+  assert.equal(canReviewNotesAndQuizzes(student), false);
+  assert.equal(canReviewNotesAndQuizzes(null), false);
 });
 
 test("parseDatabaseId accepts positive whole numbers", () => {

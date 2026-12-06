@@ -1,15 +1,24 @@
 import Link from "next/link";
 import LectureViewer from "@/components/LectureViewer.js";
 import ui from "@/components/ui.module.css";
+import { canReviewNotesAndQuizzes } from "@/lib/access.js";
 import { requireLectureMemberForPage } from "@/lib/course-access.js";
 import { getDatabase } from "@/lib/database.js";
 import {
   lecturePagePath,
+  lectureQuizPath,
+  lectureReviewPath,
   lectureStatusLabel,
   lectureVideoUrl,
   parseStartSeconds,
   startSecondsWithinLecture,
 } from "@/lib/lectures.js";
+import {
+  APPROVED_ONLY,
+  groupNotesByHeading,
+  listNotes,
+  listQuizQuestions,
+} from "@/lib/study-items.js";
 import { formatDuration } from "@/lib/time.js";
 import { listTranscriptSegments } from "@/lib/transcripts.js";
 import styles from "./page.module.css";
@@ -21,6 +30,26 @@ async function loadTranscript(lecture) {
   return listTranscriptSegments(getDatabase(), lecture.id, lecture.asrModel);
 }
 
+function StudyLinks({ lectureId, quizQuestionCount, isTeacher }) {
+  if (quizQuestionCount === 0 && !isTeacher) {
+    return null;
+  }
+  return (
+    <p className={styles.studyLinks}>
+      {quizQuestionCount > 0 && (
+        <Link href={lectureQuizPath(lectureId)} className={ui.button}>
+          Practice quiz ({quizQuestionCount} questions)
+        </Link>
+      )}
+      {isTeacher && (
+        <Link href={lectureReviewPath(lectureId)} className={ui.secondaryButton}>
+          Review notes and quiz
+        </Link>
+      )}
+    </p>
+  );
+}
+
 export default async function LecturePage({ params, searchParams }) {
   const { lectureId } = await params;
   const { t } = await searchParams;
@@ -28,7 +57,12 @@ export default async function LecturePage({ params, searchParams }) {
   const returnPath = lecturePagePath(lectureId, requestedStartSeconds);
   const { lecture, membership } = await requireLectureMemberForPage(lectureId, returnPath);
   const startSeconds = startSecondsWithinLecture(requestedStartSeconds, lecture.durationSeconds);
-  const segments = await loadTranscript(lecture);
+  const database = getDatabase();
+  const [segments, notes, quizQuestions] = await Promise.all([
+    loadTranscript(lecture),
+    listNotes(database, lecture.id, APPROVED_ONLY),
+    listQuizQuestions(database, lecture.id, APPROVED_ONLY),
+  ]);
   return (
     <main className={styles.page}>
       <Link href={`/courses/${membership.courseId}`} className={styles.courseLink}>
@@ -39,12 +73,18 @@ export default async function LecturePage({ params, searchParams }) {
         Lecture {lecture.number} · {formatDuration(lecture.durationSeconds)} ·{" "}
         <span className={ui.badge}>{lectureStatusLabel(lecture.status)}</span>
       </p>
+      <StudyLinks
+        lectureId={lecture.id}
+        quizQuestionCount={quizQuestions.length}
+        isTeacher={canReviewNotesAndQuizzes(membership)}
+      />
       <LectureViewer
         videoUrl={lectureVideoUrl(lecture.id)}
         startSeconds={startSeconds}
         label={`Lecture ${lecture.number}: ${lecture.title}`}
         asrModel={lecture.asrModel}
         segments={segments}
+        noteGroups={groupNotesByHeading(notes)}
       />
     </main>
   );

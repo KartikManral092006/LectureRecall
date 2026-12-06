@@ -143,12 +143,42 @@ def test_worker_settings_fail_when_database_url_is_missing() -> None:
         load_worker_settings(environment)
 
 
-def test_worker_settings_run_every_job_kind_by_default() -> None:
+def test_worker_settings_run_only_the_pipeline_job_kinds_by_default_without_an_llm_key() -> None:
     settings = load_worker_settings(VALID_ENVIRONMENT)
 
     assert settings.job_kinds == ("extract_audio", "transcribe", "chunk_and_embed")
     assert settings.asr_model == "small"
     assert settings.embedding == EmbeddingSettings("intfloat/multilingual-e5-base", 768)
+    assert settings.llm is None
+
+
+def test_worker_settings_also_run_the_generation_job_kinds_by_default_with_an_llm_key() -> None:
+    settings = load_worker_settings(LLM_ENVIRONMENT)
+
+    assert settings.job_kinds == (
+        "extract_audio",
+        "transcribe",
+        "chunk_and_embed",
+        "generate_notes",
+        "generate_quiz",
+    )
+    assert settings.llm.model == "openai/gpt-oss-120b"
+
+
+def test_worker_settings_fail_when_generation_job_kinds_are_listed_without_an_llm_key() -> None:
+    environment = {**VALID_ENVIRONMENT, "WORKER_JOB_KINDS": "generate_notes"}
+
+    with pytest.raises(SettingsError, match="LLM_API_KEY is not set"):
+        load_worker_settings(environment)
+
+
+def test_worker_settings_need_no_llm_when_generation_job_kinds_are_left_out() -> None:
+    environment = {**LLM_ENVIRONMENT, "WORKER_JOB_KINDS": "chunk_and_embed"}
+
+    settings = load_worker_settings(environment)
+
+    assert settings.job_kinds == ("chunk_and_embed",)
+    assert settings.llm is None
 
 
 def test_worker_settings_fail_when_indexing_without_an_embedding_model() -> None:

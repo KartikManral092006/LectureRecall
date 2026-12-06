@@ -10,3 +10,10 @@
   min-height: 2.75rem;
   font-size: 0.875rem;
 }
+
+.studyLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+  margin: var(--space-medium) 0 0;
+}

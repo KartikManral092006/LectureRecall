@@ -658,3 +658,83 @@ python -m eval.final --judge-validation eval/results/judge/<UTC time>
        summary.md     "FINAL TEST RESULT", with the validation's kappas
        traces/answers.md   (git-ignored)
 ```
+
+## Phase 7: notes and quizzes with teacher review
+
+### Asking for generation
+
+```
+review page /lectures/<id>/review (teachers only; others get 403, review/forbidden.js)
+  -> checkbox "The lecturer agreed to sending this transcript to the AI provider"
+  -> POST /api/lectures/<id>/generate {confirmTranscriptSharing: true}
+       signed in (401), member of the lecture's course (403), teacher (403),
+       lecture status indexed (409), confirmation true (400)
+       INSERT jobs generate_notes and generate_quiz
+         ON CONFLICT (lecture_id, kind) WHERE status IN ('queued', 'running') DO NOTHING
+  -> 202 {queuedKinds}; "Check progress" reloads the latest job of each kind
+```
+
+### The worker
+
+```
+ai_worker with LLM_API_KEY (default job kinds then include generate_notes, generate_quiz)
+  -> JobContext.llm = GroqClient(LLM_MODEL)
+  -> 20 s pause between the calls of one job (a stop signal requeues the job)
+  -> failure: retry with backoff (022); after the last attempt the job is failed,
+     the lecture keeps its status
+
+generate_notes (generate_notes_job.py, notes_prompt.py)
+  -> the lecture's 45s_overlap5s chunks, in batches of 8
+  -> resume at progress.next_batch if progress.chunk_ids_sha256 still matches
+  -> per batch: system rules + "Lecture N: title, from 0:00 to 6:05" + <excerpt> blocks
+       reply {"sections": [{"heading", "points": [...]}]}, unreadable: the attempt fails
+       each point alone: check_citations against this batch's numbers (060)
+         invalid, not text or too long: dropped (counted in the log)
+         kept: citation marks removed, chunk = earliest cited chunk, its start second
+  -> one transaction per batch: (batch 0: DELETE draft notes) INSERT note_items as draft,
+     save progress or, on the last batch, mark the job done
+
+generate_quiz (generate_quiz_job.py, quiz_prompt.py)
+  -> call 1 to 3, until 5 valid questions: 10 excerpts spread over the lecture (shifted per
+     call), ask for 8 questions
+       reply {"questions": [{"excerpt", "question", "options": [{"text", "correct"}],
+              "explanation"}]}
+       each question: text, cited excerpt exists, 2 to 6 options, exactly one correct,
+       no duplicate options, one-line explanation, not a repeat; else dropped with a reason
+  -> fewer than 5 valid: QuizGenerationError (the reasons in last_error), nothing saved
+  -> first 10, sorted by the cited chunk's start second
+  -> one transaction: DELETE draft questions, INSERT quiz_questions as draft, job done
+```
+
+### Teacher review
+
+```
+review page
+  -> notes and questions with status draft or approved, each with its moment link
+  -> "Notes: N in total, A approved, E edited by a teacher" (same for questions)
+  -> per item: Approve / Back to draft, Edit, Delete (asks twice)
+       PATCH /api/notes/<id> or /api/quiz-questions/<id>
+         {status} or the edited fields, never both (400)
+       DELETE the same paths
+         the item is found only through a teacher membership of its course:
+         signed out 401; student, other course, missing or malformed id 403
+       edit: edited_by = teacher only if the content changed (IS DISTINCT FROM)
+  -> router.refresh() re-renders the page from the database
+```
+
+### What students see
+
+```
+lecture page /lectures/<id>
+  -> notes WHERE status = 'approved', grouped by consecutive heading, under the video
+       timestamp button: video.currentTime = the point's start second
+  -> "Practice quiz (N questions)" when N approved questions exist
+  -> teachers also see "Review notes and quiz"
+
+quiz page /lectures/<id>/quiz
+  -> questions WHERE status = 'approved'
+  -> "Show my score" once every question is answered: "You got X of N right."
+  -> per question: correct or the right answer, the explanation, and
+     "Where the lecture explains this: Lecture N, 14:32" -> /lectures/<id>?t=872
+  -> scored in the browser, nothing stored
+```
