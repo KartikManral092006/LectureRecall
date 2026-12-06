@@ -1,7 +1,11 @@
+from decimal import Decimal
+
 import pytest
 
 from ai_service.settings import (
     EmbeddingSettings,
+    LLMSettings,
+    QuestionLimits,
     SettingsError,
     load_api_settings,
     load_worker_settings,
@@ -15,6 +19,15 @@ VALID_ENVIRONMENT = {
     "EMBEDDING_MODEL": "intfloat/multilingual-e5-base",
     "EMBEDDING_DIMENSIONS": "768",
     "RERANKER_MODEL": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+    "QUESTIONS_PER_USER_PER_DAY": "20",
+    "QUESTIONS_GLOBAL_PER_DAY": "300",
+}
+LLM_ENVIRONMENT = {
+    **VALID_ENVIRONMENT,
+    "LLM_API_KEY": "gsk_test_key",
+    "LLM_MODEL": "openai/gpt-oss-120b",
+    "LLM_INPUT_PRICE_PER_MTOK": "0.33",
+    "LLM_OUTPUT_PRICE_PER_MTOK": "0.71",
 }
 
 
@@ -26,6 +39,54 @@ def test_api_settings_load_when_all_values_are_valid() -> None:
     assert settings.internal_api_token == "f" * 64
     assert settings.embedding == EmbeddingSettings("intfloat/multilingual-e5-base", 768)
     assert settings.reranker_model == "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+
+
+def test_api_settings_have_no_llm_when_the_key_is_missing_or_a_placeholder() -> None:
+    placeholder = {**VALID_ENVIRONMENT, "LLM_API_KEY": "change-me", "LLM_MODEL": "change-me"}
+
+    assert load_api_settings(VALID_ENVIRONMENT).llm is None
+    assert load_api_settings(placeholder).llm is None
+
+
+def test_api_settings_read_the_llm_model_and_prices_when_a_key_is_set() -> None:
+    settings = load_api_settings(LLM_ENVIRONMENT)
+
+    assert settings.llm == LLMSettings(
+        api_key="gsk_test_key",
+        model="openai/gpt-oss-120b",
+        input_price_per_million_tokens=Decimal("0.33"),
+        output_price_per_million_tokens=Decimal("0.71"),
+    )
+    assert "gsk_test_key" not in repr(settings)
+
+
+def test_api_settings_fail_when_a_key_is_set_without_a_model() -> None:
+    environment = {**LLM_ENVIRONMENT, "LLM_MODEL": "change-me"}
+
+    with pytest.raises(SettingsError, match="LLM_MODEL is not set"):
+        load_api_settings(environment)
+
+
+@pytest.mark.parametrize("price", ["-0.1", "free", "NaN", "Infinity", ""])
+def test_api_settings_fail_when_a_price_is_not_a_positive_amount(price: str) -> None:
+    environment = {**LLM_ENVIRONMENT, "LLM_OUTPUT_PRICE_PER_MTOK": price}
+
+    with pytest.raises(SettingsError, match="LLM_OUTPUT_PRICE_PER_MTOK"):
+        load_api_settings(environment)
+
+
+def test_api_settings_read_the_daily_question_limits() -> None:
+    environment = {**VALID_ENVIRONMENT, "QUESTIONS_PER_USER_PER_DAY": "0"}
+
+    assert load_api_settings(environment).question_limits == QuestionLimits(0, 300)
+
+
+@pytest.mark.parametrize("limit", ["-1", "ten", "2.5", ""])
+def test_api_settings_fail_when_a_question_limit_is_not_a_whole_number(limit: str) -> None:
+    environment = {**VALID_ENVIRONMENT, "QUESTIONS_GLOBAL_PER_DAY": limit}
+
+    with pytest.raises(SettingsError, match="QUESTIONS_GLOBAL_PER_DAY"):
+        load_api_settings(environment)
 
 
 def test_api_settings_fail_when_the_reranker_is_still_a_placeholder() -> None:

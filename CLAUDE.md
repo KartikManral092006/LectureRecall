@@ -113,10 +113,10 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
   migration that has been applied; add a new one. The only placeholder allowed in a migration is
   `{{EMBEDDING_DIMENSIONS}}`, filled from the setting and validated before anything is applied.
 - Sign-in: Better Auth with Google only (DECISIONS 010). See "Sign-in and course access".
-- LLM: code talks to models only through the `LLMClient` interface in `ai_service/llm.py`
-  (Phase 4). The provider is chosen in Phase 4 and recorded in DECISIONS.md. The owner's only key
-  today is a free plan with small daily token limits, so LLM work must be cached, resumable and
-  batched.
+- LLM: code talks to models only through the `LLMClient` interface in `ai_service/llm.py`.
+  Provider: Groq, model `openai/gpt-oss-120b`, called by `GroqClient` with `urllib` (DECISIONS
+  055, 056). The owner's only key today is a free plan with small daily token limits, so LLM work
+  must be cached, resumable and batched.
 
 ## Folder structure
 
@@ -153,6 +153,12 @@ lecturerecall/
 │   ├── keyword_index.py        BM25 per course, cached by index_version (DECISIONS 042)
 │   ├── search.py               keyword, vector, hybrid (RRF) and hybrid_rerank (DECISIONS 043)
 │   ├── search_models.py        loads the embedding model and the reranker
+│   ├── llm.py                  LLMClient, LLMUnavailableError, GroqClient (DECISIONS 055, 056)
+│   ├── citations.py            the citation validator (DECISIONS 060)
+│   ├── answer_prompt.py        system prompt, numbered excerpts, retry prompt (DECISIONS 057)
+│   ├── refusal.py              refusal score per search mode (DECISIONS 058)
+│   ├── answers.py              AnswerConfig and the answer flow (DECISIONS 054, 060 to 062)
+│   ├── answer_store.py         answer rows, citations, cache lookup, limit counts
 │   ├── training/               embedding fine-tuning (Phase 5)
 │   └── tests/
 ├── database/migrations/        001_enable_pgvector.sql, 002_..., applied by npm run migrate
@@ -194,7 +200,7 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027)    |
 | `EMBEDDING_MODEL`            | api, worker        | sentence-transformers model (Phase 3A)      |
 | `RERANKER_MODEL`             | api                | cross-encoder model (Phase 3A)              |
-| `LLM_API_KEY`, `LLM_MODEL`   | api, training      | answer and generation model (Phase 4)       |
+| `LLM_API_KEY`, `LLM_MODEL`   | api, training      | optional key (none: answers are search results only, DECISIONS 063) and model |
 | `JUDGE_MODEL`                | eval               | LLM-as-judge model (Phase 6)                |
 | `LLM_INPUT_PRICE_PER_MTOK`   | api, eval          | USD per million input tokens                |
 | `LLM_OUTPUT_PRICE_PER_MTOK`  | api, eval          | USD per million output tokens               |
@@ -215,7 +221,8 @@ All ids are `integer generated always as identity` (`by default` in the Better A
 DECISIONS 011), so they reach JavaScript as numbers. All timestamps are `timestamptz`, stored
 in UTC, defaulting to `now()`. Seconds are `double precision`; money is `numeric`, which reaches
 JavaScript as a string. Every foreign key has an index. Status and role columns use CHECK
-constraints with the values listed. Migrations 002 to 007 create every table below.
+constraints with the values listed. Migrations 002 to 007 create every table below; 008 adds
+`answers.status_reason`.
 
 | table                 | columns and rules                                                    |
 |-----------------------|----------------------------------------------------------------------|
@@ -228,15 +235,16 @@ constraints with the values listed. Migrations 002 to 007 create every table bel
 | `transcript_segments` | id, lecture_id, asr_model, segment_index, start_seconds, end_seconds (>= start), text, romanized_text (filled in Phase 2B), created_at; unique (lecture_id, asr_model, segment_index) |
 | `chunks`              | id, lecture_id, chunk_config (for example `45s_overlap5s`), chunk_index, start_seconds, end_seconds, text, romanized_text, created_at; unique (lecture_id, chunk_config, chunk_index) |
 | `chunk_embeddings`    | chunk_id (cascade on delete), embedding_model, embedding `vector(EMBEDDING_DIMENSIONS)`; primary key (chunk_id, embedding_model), so a base and a fine-tuned model can sit side by side |
-| `answers`             | id, course_id, user_id, question, question_normalized, status (`answered`, `not_covered`, `search_only`), answer_text, retrieval_config, llm_model, input_tokens, output_tokens, cost_usd, latency_ms, index_version, cached_from_answer_id, created_at |
+| `answers`             | id, course_id, user_id, question, question_normalized, status (`answered`, `not_covered`, `search_only`), status_reason (null exactly when answered: `below_refusal_threshold`, `llm_not_covered`, `llm_not_configured`, `user_daily_limit`, `global_daily_limit`, `llm_unavailable`, `invalid_citations`), answer_text, retrieval_config (`45s_overlap5s/hybrid_rerank`), llm_model (set whenever the LLM was called), input_tokens, output_tokens, cost_usd, latency_ms, index_version, cached_from_answer_id, created_at |
 | `answer_citations`    | answer_id, citation_number, chunk_id (set null on delete), lecture_id, start_seconds; primary key (answer_id, citation_number) |
 | `answer_feedback`     | answer_id, user_id, rating (-1 or 1), created_at; primary key (answer_id, user_id) |
 | `note_items`          | id, lecture_id, position, heading, point, chunk_id (set null on delete), start_seconds, status (`draft`, `approved`), edited_by, created_at, updated_at |
 | `quiz_questions`      | id, lecture_id, position, question, options (text[], 2 to 6 items), correct_option (index into options), explanation, chunk_id (set null on delete), start_seconds, status (`draft`, `approved`), edited_by, created_at, updated_at |
 
 The embedding dimension comes from the `EMBEDDING_DIMENSIONS` setting (768, the size of
-multilingual-e5-base, DECISIONS 012 and 040). Answers are cached by (course_id, question_normalized, index_version),
-so a cached answer stops being used as soon as the course's index changes.
+multilingual-e5-base, DECISIONS 012 and 040). Answers are cached by (course_id, question_normalized, index_version,
+retrieval_config), so a cached answer stops being used as soon as the course's index changes
+(DECISIONS 061).
 
 ## Sign-in and course access
 
@@ -261,6 +269,10 @@ so a cached answer stops being used as soon as the course's index changes.
   member: pages call `forbidden()` (403, `app/forbidden.js`), routes return 403. A malformed
   course id is treated as not a member, so responses do not reveal which ids exist.
 - Return paths after sign-in go through `safeReturnPath`, which only allows paths inside the app.
+- Answers: `POST /api/courses/[courseId]/answer` checks membership like the search route and sends
+  ai_api the course id from the membership and the user id from the session. Feedback
+  (`POST /api/answers/[answerId]/feedback`) looks the answer up only among the signed-in user's own
+  answers in courses they are a member of; anything else is 403 (DECISIONS 063).
 
 ## LLM client
 
@@ -279,8 +291,10 @@ class LLMClient(Protocol):
     ) -> LLMResponse: ...
 ```
 
-`FakeLLMClient` (ai_service/tests/fakes.py) returns scripted responses or raises scripted
-errors, and records every prompt it received. Cost is
+`GroqClient` raises `LLMUnavailableError` for any provider failure (HTTP error, 429, timeout,
+malformed reply); the answer flow turns that into search results. `FakeLLMClient`
+(ai_service/tests/fakes.py) returns scripted responses or raises scripted errors, and records
+every prompt it received. Cost is
 `input_tokens * LLM_INPUT_PRICE_PER_MTOK / 1e6 + output_tokens * LLM_OUTPUT_PRICE_PER_MTOK / 1e6`.
 
 ## Citation validator
@@ -296,6 +310,8 @@ errors, and records every prompt it received. Cost is
   uncited sentences.
 - Answers: an invalid output gets one retry with the problems listed. If it is still invalid,
   the answer becomes `search_only`, showing search results without generated text.
+- Also (DECISIONS 060): citations right after a full stop count for the sentence before, a full
+  stop between digits does not end a sentence, and a piece without letters is not a sentence.
 - Notes: each point is validated alone; points without a valid citation are dropped.
 
 ## Evaluation rules
@@ -372,6 +388,8 @@ python -m eval.retrieval.validate --languages
 python -m eval.retrieval.build_chunks --course CS-OS-2026 --chunk-configs 30s_overlap5s,60s_overlap5s
 python -m eval.retrieval.run
 python -m eval.retrieval.final --mode <mode> --chunk-config <name>   (test set, once, chosen on dev)
+python -m eval.answers.tune_refusal          (dev set only, no LLM calls)
+curl -H "Authorization: Bearer $INTERNAL_API_TOKEN" -H "content-type: application/json" -d '{"course_id": 4, "user_id": 1, "question": "semaphore kya hai"}' localhost:8010/answer
 uv venv --python 3.12 && uv pip install -r requirements-dev.txt
 pytest
 ruff check .

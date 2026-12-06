@@ -1,4 +1,6 @@
 import { accessDeniedResponse, checkCourseAccess } from "./access.js";
+import { callAiApiOrNull, postToAiApi } from "./ai-api.js";
+import { readJsonBody } from "./json-body.js";
 import { lecturePagePath } from "./lectures.js";
 import { MAX_QUESTION_LENGTH, SEARCH_MODES } from "./search-options.js";
 
@@ -52,33 +54,14 @@ export function searchResultFromAiApi(result) {
 }
 
 export async function callAiApiSearch({ url, token, payload, fetchFunction = fetch }) {
-  const response = await fetchFunction(new URL("/search", url), {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(AI_API_TIMEOUT_MS),
+  return postToAiApi({
+    url,
+    token,
+    path: "/search",
+    payload,
+    timeoutMs: AI_API_TIMEOUT_MS,
+    fetchFunction,
   });
-  if (!response.ok) {
-    throw new Error(`The AI API answered with status ${response.status}.`);
-  }
-  return response.json();
-}
-
-async function readJsonBody(request) {
-  try {
-    return await request.json();
-  } catch {
-    return undefined;
-  }
-}
-
-async function searchOrNull(searchAiApi, payload, logError) {
-  try {
-    return await searchAiApi(payload);
-  } catch (error) {
-    logError("Search through the AI API failed:", error);
-    return null;
-  }
 }
 
 export async function respondToSearch({
@@ -107,7 +90,12 @@ export async function respondToSearch({
     mode: parsed.mode,
     k: RESULT_COUNT,
   };
-  const answer = await searchOrNull(searchAiApi, payload, logError);
+  const answer = await callAiApiOrNull(
+    searchAiApi,
+    payload,
+    logError,
+    "Search through the AI API failed:",
+  );
   if (answer === null) {
     return Response.json({ error: SEARCH_UNAVAILABLE_MESSAGE }, { status: 502 });
   }

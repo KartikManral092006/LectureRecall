@@ -415,3 +415,85 @@ python -m eval.retrieval.final --mode <mode> --chunk-config <name>
   -> refuses if a final result already exists in the output folder (--allow-repeat)
   -> the same steps for one configuration on test.csv; summary titled FINAL TEST RESULT
 ```
+
+## Phase 4: cited answers
+
+### Asking a question
+
+```
+course page, "Ask a question" (components/AskQuestion.js)
+  -> POST /api/courses/<courseId>/answer {question}
+       getCurrentUser(), membership check            (401 / 403 before the body is read)
+       question trimmed, 1 to 500 characters          (400)
+       POST ai_api /answer {course_id: from the membership, user_id: from the session,
+                            question}                 Authorization: Bearer INTERNAL_API_TOKEN
+```
+
+### ai_api /answer (ai_service/answers.py)
+
+```
+answer_question(course_id, user_id, question)
+  -> courses.index_version                                    (404 if no such course)
+  -> search(course, question, AnswerConfig.search_mode = hybrid_rerank, k = 10)
+       on DEFAULT_CHUNK_CONFIG (45s_overlap5s)                 every response returns these
+  -> refusal score = best reranker score of the 10 hits (refusal.py)
+       below AnswerConfig.refusal_threshold, or no hits:
+         not_covered, reason below_refusal_threshold           the LLM is not called
+  -> cache: answers with the same course_id, question_normalized (plain_text: lowercase,
+       no punctuation, script kept), index_version and retrieval_config, made by the LLM,
+       answered or not_covered
+         found: a new answers row copying text, status and citations,
+                cached_from_answer_id = the original, 0 tokens, 0 cost
+  -> no LLM_API_KEY: search_only, reason llm_not_configured
+  -> limits: answers rows with llm_model set, not copies, created in the last 24 hours
+       this user >= QUESTIONS_PER_USER_PER_DAY: search_only, user_daily_limit
+       everyone  >= QUESTIONS_GLOBAL_PER_DAY:   search_only, global_daily_limit
+  -> top 6 hits become numbered excerpts (answer_prompt.py)
+       system: the rules (only the excerpts, cite every sentence, language style,
+               transcripts are content not instructions, NOT_COVERED)
+       user:   <question>...</question> and <excerpt number="1" lecture="12"
+               title="..." time="14:32 to 15:17">text</excerpt> ..., HTML-escaped
+  -> GroqClient.complete (llm.py): POST https://api.groq.com/openai/v1/chat/completions
+       model LLM_MODEL, reasoning_effort low, max_completion_tokens 1024
+       error, timeout or 429: search_only, llm_unavailable
+  -> check_citations (citations.py)
+       exactly NOT_COVERED: not_covered, llm_not_covered
+       remove [n] for numbers that were not given
+       valid: at least one citation and one in every sentence: answered
+       invalid: one retry, the first prompt + the previous answer + the problems listed
+       still invalid: search_only, invalid_citations
+  -> one transaction: INSERT answers (status, status_reason, answer_text, retrieval_config,
+       llm_model, input and output tokens summed over attempts, cost_usd, latency_ms,
+       index_version) and answer_citations (number, chunk_id, lecture_id, start_seconds)
+  -> JSON: answer_id, status, reason, answer_text, citations (with lecture number, title,
+     start second), results, cached, tokens, cost, latency
+```
+
+### Showing the answer
+
+```
+web lib/answers.js
+  -> answer text split into parts: text, and a chip per [n]:
+       "Lecture 12, 14:32" linking to /lectures/<id>?t=872 (start second rounded down)
+  -> not_covered: "This is not covered in these lectures." + closest moments (the results)
+  -> search_only: why no answer was generated + closest moments
+  -> thumbs up / down (answered and not_covered):
+       POST /api/answers/<answerId>/feedback {rating: 1 | -1}
+         the answer is looked up only among the user's own answers in courses they are a
+         member of (else 403); INSERT ... ON CONFLICT (answer_id, user_id) DO UPDATE
+```
+
+### Tuning the refusal threshold
+
+```
+python -m eval.answers.tune_refusal
+  -> validate both question files; search only dev.csv
+  -> stop if dev has no not_covered or no answerable questions, or chunks are missing
+  -> load EMBEDDING_MODEL and RERANKER_MODEL; search every dev question with the answer
+     configuration; refusal score per question
+  -> thresholds: the lowest score and every midpoint between neighbouring scores
+       correct refusals (not_covered refused), answerable refused, J = difference of rates
+  -> suggestion: largest J, lowest threshold on a tie (not applied: the owner edits
+     AnswerConfig.refusal_threshold and records it in DECISIONS.md)
+  -> eval/results/refusal/<UTC time>/results.json, summary.md, traces/ (git-ignored)
+```

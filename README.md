@@ -4,17 +4,20 @@ Search a course's recorded lectures and ask questions in English, Hindi or Hingl
 cites the lecture moment it came from, and clicking a citation plays the video from that point.
 Transcription, retrieval and answers are each measured with their own evaluation.
 
-**Status:** Phase 3B. Imported lectures are transcribed with faster-whisper by a background
+**Status:** Phase 4. Imported lectures are transcribed with faster-whisper by a background
 worker (or on a free GPU notebook and imported). The lecture page shows the transcript next to
 the video: the line being spoken is highlighted, and clicking a line jumps there. Transcripts are
-then split into chunks of about 45 seconds and indexed, and the course page has a search box with
-four modes: keyword (BM25 on romanized text, so "ek saath" finds "एक साथ"), vector
-(multilingual-e5-base), hybrid (both, fused with reciprocal rank fusion) and hybrid with a
-cross-encoder reranker. Each result links to the lecture at that moment. Two evaluations are
-built: one compares transcription models on hand-transcribed clips (Phase 2B), the other
-compares the four search modes and three chunk sizes on real student questions (recall@1, @5,
-@10 and MRR, by language, Phase 3B). Their results will appear here once they have run on real
-data.
+split into chunks of about 45 seconds and indexed for keyword (BM25 on romanized text, so
+"ek saath" finds "एक साथ"), vector (multilingual-e5-base), hybrid and reranked search. The course
+page has an "Ask a question" box: the question is searched, and if the best match is too weak the
+answer is "not covered in these lectures" without calling the LLM; otherwise the top excerpts go
+to an LLM (Groq, `openai/gpt-oss-120b`) that may only use them and must cite one for every
+sentence. Each citation is a chip like "Lecture 12, 14:32" that plays the lecture from there.
+Answers without valid citations, over the daily limits or while the LLM is unavailable fall back
+to search results. Two evaluations are built: transcription models on hand-transcribed clips
+(Phase 2B) and search modes and chunk sizes on real student questions (Phase 3B), plus a script
+that tunes the refusal threshold on the dev questions. Their results will appear here once they
+have run on real data.
 
 ## Quick start
 
@@ -78,6 +81,28 @@ not transcribe. Then follow
 ```bash
 docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
 ```
+
+## Generated answers
+
+Answers need an LLM key; without one, "Ask a question" shows search results only. Only set a key
+for courses whose teacher agreed in [docs/permissions.md](docs/permissions.md) that transcript
+excerpts may be sent to the LLM provider, because every question sends up to six excerpts to it.
+
+Create a key at https://console.groq.com, put it in `LLM_API_KEY` in `.env` (never commit it), and
+restart ai_api with `docker compose up -d ai_api`. `.env.example` already names the model and its
+prices. `QUESTIONS_PER_USER_PER_DAY` and `QUESTIONS_GLOBAL_PER_DAY` limit generated answers per
+student and for everyone over the last 24 hours; keep the global one under your Groq plan's daily
+limits. Every answer is saved with its tokens, cost and latency.
+
+To tune the refusal threshold, write `not_covered` questions into `eval/data/questions/dev.csv`
+too, then, from the repository root with `.env` loaded as in "Retrieval evaluation" below:
+
+```bash
+python -m eval.answers.tune_refusal
+```
+
+It searches only the dev questions (no LLM calls) and writes the suggested threshold to
+`eval/results/refusal/<UTC time>/summary.md`. Set it in `AnswerConfig` in `ai_service/answers.py`.
 
 ## Transcription evaluation
 

@@ -1,0 +1,38 @@
+.results {
+  display: grid;
+  gap: var(--space-small);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.resultHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-small);
+  margin: 0;
+}
+
+.time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lecture {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  margin: var(--space-small) 0 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}

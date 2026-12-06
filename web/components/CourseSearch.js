@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import {
   DEFAULT_SEARCH_MODE,
@@ -8,8 +7,8 @@ import {
   SEARCH_MODES,
   SEARCH_MODE_LABELS,
 } from "@/lib/search-options.js";
-import { formatDuration } from "@/lib/time.js";
 import styles from "./CourseSearch.module.css";
+import SearchResults from "./SearchResults.js";
 import ui from "./ui.module.css";
 
 const FAILED_MESSAGE = "Search failed. Please try again.";
@@ -45,33 +44,6 @@ function statusText(state) {
     return `${state.results.length} moments found.`;
   }
   return "";
-}
-
-function SearchResults({ results }) {
-  return (
-    <ol className={styles.results}>
-      {results.map((result) => {
-        const time = formatDuration(result.startSeconds);
-        return (
-          <li key={result.chunkId} className={styles.result}>
-            <p className={styles.resultHeading}>
-              <Link
-                href={result.href}
-                className={styles.time}
-                aria-label={`Play lecture ${result.lectureNumber} from ${time}`}
-              >
-                {time}
-              </Link>
-              <span className={styles.lecture}>
-                Lecture {result.lectureNumber}: {result.lectureTitle}
-              </span>
-            </p>
-            <p className={styles.preview}>{result.preview}</p>
-          </li>
-        );
-      })}
-    </ol>
-  );
 }
 
 export default function CourseSearch({ courseId }) {

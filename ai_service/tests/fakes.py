@@ -9,9 +9,13 @@ from types import SimpleNamespace
 import numpy as np
 import psycopg
 
+from ai_service.chunk_store import bump_course_index_version, replace_chunks
+from ai_service.chunking import DEFAULT_CHUNK_CONFIG, Chunk
 from ai_service.embeddings import EmbeddingModel, Vector
 from ai_service.job_context import JobContext
+from ai_service.llm import LLMResponse
 from ai_service.reranking import Reranker
+from ai_service.romanize import romanize
 from ai_service.search_text import keyword_tokens
 from ai_service.settings import EmbeddingSettings, WorkerSettings
 from ai_service.transcription import SAMPLE_RATE
@@ -103,6 +107,37 @@ class FakeReranker:
         return Reranker(name, self.score)
 
 
+@dataclass(frozen=True)
+class RecordedPrompt:
+    system_prompt: str
+    user_prompt: str
+    max_output_tokens: int
+
+
+class FakeLLMClient:
+    def __init__(
+        self,
+        replies: list[str | Exception] | None = None,
+        model: str = "fake-llm",
+        input_tokens: int = 1000,
+        output_tokens: int = 100,
+    ) -> None:
+        self.replies = list(replies or [])
+        self.model = model
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+        self.prompts: list[RecordedPrompt] = []
+
+    def complete(self, system_prompt: str, user_prompt: str, max_output_tokens: int) -> LLMResponse:
+        self.prompts.append(RecordedPrompt(system_prompt, user_prompt, max_output_tokens))
+        if not self.replies:
+            raise AssertionError("FakeLLMClient was called more often than replies were scripted.")
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return LLMResponse(reply, self.input_tokens, self.output_tokens, self.model)
+
+
 def write_silent_wav(path: Path, duration_seconds: float) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as audio:
@@ -116,6 +151,12 @@ def create_course(connection: psycopg.Connection, code: str = "CS-OS") -> int:
     return connection.execute(
         "INSERT INTO courses (code, title) VALUES (%s, %s) RETURNING id",
         [code, "Operating Systems"],
+    ).fetchone()[0]
+
+
+def create_user(connection: psycopg.Connection, email: str = "student@example.com") -> int:
+    return connection.execute(
+        "INSERT INTO users (name, email) VALUES (%s, %s) RETURNING id", ["Student", email]
     ).fetchone()[0]
 
 
@@ -140,6 +181,24 @@ def create_lecture(
             duration_seconds,
         ],
     ).fetchone()[0]
+
+
+def save_lecture_chunks(
+    connection: psycopg.Connection,
+    lecture_id: int,
+    texts: list[str],
+    embedder: FakeEmbedder,
+    embedding_model: str = "fake",
+) -> None:
+    chunks = [
+        Chunk(index, index * 40.0, index * 40.0 + 45.0, text, romanize(text))
+        for index, text in enumerate(texts)
+    ]
+    vectors = embedder.encode(["passage: " + text for text in texts])
+    replace_chunks(
+        connection, lecture_id, DEFAULT_CHUNK_CONFIG.name, chunks, vectors, embedding_model
+    )
+    bump_course_index_version(connection, lecture_id)
 
 
 def create_job(

@@ -3,8 +3,6 @@ from dataclasses import dataclass
 import psycopg
 import pytest
 
-from ai_service.chunk_store import bump_course_index_version, replace_chunks
-from ai_service.chunking import DEFAULT_CHUNK_CONFIG, Chunk
 from ai_service.keyword_index import KeywordIndex, KeywordIndexCache, RankedChunk
 from ai_service.romanize import romanize
 from ai_service.search import (
@@ -14,7 +12,13 @@ from ai_service.search import (
     reciprocal_rank_fusion,
     search,
 )
-from ai_service.tests.fakes import FakeEmbedder, FakeReranker, create_course, create_lecture
+from ai_service.tests.fakes import (
+    FakeEmbedder,
+    FakeReranker,
+    create_course,
+    create_lecture,
+    save_lecture_chunks,
+)
 
 SEMAPHORE_TEXT = "A semaphore is a counter that processes wait on and signal."
 RACE_TEXT = "दो प्रोसेस एक साथ डेटा बदलते हैं तो race condition होती है।"
@@ -31,18 +35,6 @@ class SearchFixture:
     embedder: FakeEmbedder
     reranker: FakeReranker
     tools: SearchTools
-
-
-def save_lecture_chunks(
-    connection: psycopg.Connection, lecture_id: int, texts: list[str], embedder: FakeEmbedder
-) -> None:
-    chunks = [
-        Chunk(index, index * 40.0, index * 40.0 + 45.0, text, romanize(text))
-        for index, text in enumerate(texts)
-    ]
-    vectors = embedder.encode(["passage: " + text for text in texts])
-    replace_chunks(connection, lecture_id, DEFAULT_CHUNK_CONFIG.name, chunks, vectors, "fake")
-    bump_course_index_version(connection, lecture_id)
 
 
 def chunk_ids_by_text(connection: psycopg.Connection) -> dict[str, int]:

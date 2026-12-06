@@ -1,6 +1,7 @@
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 
 PLACEHOLDER_PREFIX = "change-me"
 MINIMUM_TOKEN_LENGTH = 32
@@ -28,12 +29,28 @@ class WorkerSettings:
 
 
 @dataclass(frozen=True)
+class LLMSettings:
+    api_key: str = field(repr=False)
+    model: str
+    input_price_per_million_tokens: Decimal
+    output_price_per_million_tokens: Decimal
+
+
+@dataclass(frozen=True)
+class QuestionLimits:
+    per_user_per_day: int
+    global_per_day: int
+
+
+@dataclass(frozen=True)
 class ApiSettings:
     database_url: str
     storage_root: str
     internal_api_token: str
     embedding: EmbeddingSettings
     reranker_model: str
+    llm: LLMSettings | None
+    question_limits: QuestionLimits
 
 
 def read_required_setting(environment: Mapping[str, str], name: str) -> str:
@@ -104,6 +121,44 @@ def read_worker_embedding_settings(
     return read_embedding_settings(environment)
 
 
+def read_price(environment: Mapping[str, str], name: str) -> Decimal:
+    raw_value = read_required_setting(environment, name)
+    message = f"{name} must be US dollars per million tokens, like 0.33. Got: {raw_value}"
+    try:
+        price = Decimal(raw_value)
+    except InvalidOperation as error:
+        raise SettingsError(message) from error
+    if not price.is_finite() or price < 0:
+        raise SettingsError(message)
+    return price
+
+
+def read_llm_settings(environment: Mapping[str, str]) -> LLMSettings | None:
+    api_key = environment.get("LLM_API_KEY", "").strip()
+    if not api_key or api_key.startswith(PLACEHOLDER_PREFIX):
+        return None
+    return LLMSettings(
+        api_key=api_key,
+        model=read_required_setting(environment, "LLM_MODEL"),
+        input_price_per_million_tokens=read_price(environment, "LLM_INPUT_PRICE_PER_MTOK"),
+        output_price_per_million_tokens=read_price(environment, "LLM_OUTPUT_PRICE_PER_MTOK"),
+    )
+
+
+def read_whole_number(environment: Mapping[str, str], name: str) -> int:
+    raw_value = read_required_setting(environment, name)
+    if not (raw_value.isascii() and raw_value.isdigit()):
+        raise SettingsError(f"{name} must be a whole number, 0 or more. Got: {raw_value}")
+    return int(raw_value)
+
+
+def read_question_limits(environment: Mapping[str, str]) -> QuestionLimits:
+    return QuestionLimits(
+        per_user_per_day=read_whole_number(environment, "QUESTIONS_PER_USER_PER_DAY"),
+        global_per_day=read_whole_number(environment, "QUESTIONS_GLOBAL_PER_DAY"),
+    )
+
+
 def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerSettings:
     job_kinds = read_worker_job_kinds(environment)
     return WorkerSettings(
@@ -122,4 +177,6 @@ def load_api_settings(environment: Mapping[str, str] = os.environ) -> ApiSetting
         internal_api_token=read_internal_api_token(environment),
         embedding=read_embedding_settings(environment),
         reranker_model=read_required_setting(environment, "RERANKER_MODEL"),
+        llm=read_llm_settings(environment),
+        question_limits=read_question_limits(environment),
     )

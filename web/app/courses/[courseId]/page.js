@@ -1,3 +1,4 @@
+import AskQuestion from "@/components/AskQuestion.js";
 import CourseSearch from "@/components/CourseSearch.js";
 import LectureList from "@/components/LectureList.js";
 import ui from "@/components/ui.module.css";
@@ -15,6 +16,7 @@ export default async function CoursePage({ params }) {
         {membership.code} · <span className={ui.badge}>{membership.role}</span>
       </p>
       <h1 className={ui.title}>{membership.title}</h1>
+      <AskQuestion courseId={membership.courseId} />
       <CourseSearch courseId={membership.courseId} />
       <h2 className={ui.sectionHeading}>Lectures</h2>
       <LectureList lectures={lectures} />
