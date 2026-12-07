@@ -13,11 +13,13 @@ export default function LectureList({ lectures }) {
       {lectures.map((lecture) => (
         <li key={lecture.id}>
           <Link href={lecturePagePath(lecture.id)} className={styles.row}>
+            <span className={styles.number}>
+              <span className={styles.numberLabel}>Lecture </span>
+              {lecture.number}
+            </span>
             <span className={styles.details}>
-              <span className={styles.meta}>
-                Lecture {lecture.number} · {formatDuration(lecture.durationSeconds)}
-              </span>
               <span className={styles.title}>{lecture.title}</span>
+              <span className={styles.meta}>{formatDuration(lecture.durationSeconds)} long</span>
             </span>
             <span className={styles.status}>{lectureStatusLabel(lecture.status)}</span>
           </Link>

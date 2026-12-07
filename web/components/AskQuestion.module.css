@@ -37,6 +37,14 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
+  animation: settle 480ms var(--ease-settle) both;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
 }
 
 .answerText {
@@ -57,6 +65,9 @@
   line-height: 1.6;
   text-decoration: none;
   white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .chip:hover {

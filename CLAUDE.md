@@ -99,6 +99,9 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
 - web/: Next.js 16 App Router, JavaScript, CSS Modules, the `pg` library, ESLint, Prettier,
   tests with `node --test`. Next.js 16 differs from older versions: read the guide in
   `web/node_modules/next/dist/docs/` before using a Next.js API (see web/AGENTS.md).
+  Fonts Eczar and Anek Devanagari via `next/font`. GSAP, Lenis and Three.js are used only by the
+  home page (`components/landing/`); the rest of the app uses CSS motion only (DECISIONS 096).
+  Every animation respects `prefers-reduced-motion`.
 - ai_service/: Python 3.12 in Docker (3.11+ on the host), FastAPI and uvicorn for ai_api,
   psycopg 3 for the database, faster-whisper for transcription, jiwer for the ASR evaluation
   (2B), sentence-transformers (on PyTorch) and rank-bm25 for search (3A). Fine-tuning needs
@@ -139,9 +142,11 @@ lecturerecall/
 ├── web/                        Next.js app
 │   ├── app/                    pages, layouts, route handlers
 │   ├── components/             shared React components and ui.module.css
+│   ├── components/landing/     the home page: waveform hero, scroll story (DECISIONS 096)
 │   ├── app/privacy/            the public privacy page (DECISIONS 089)
 │   ├── lib/                    server-side modules (database, auth, access, migrations,
-│   │                           study-review-updates/-store, user-deletion)
+│   │                           study-review-updates/-store, user-deletion), and
+│   │                           waveform-shapes (the hero's point shapes, pure functions)
 │   ├── scripts/                command-line scripts run with npm run (delete-user: 089)
 │   ├── tests/                  node --test files: *.test.js
 │   ├── Dockerfile              standalone production image for Azure (DECISIONS 093)

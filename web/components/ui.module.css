@@ -13,8 +13,8 @@
 
 .title {
   margin: 0 0 var(--space-small);
-  font-size: clamp(1.5rem, 5vw, 2rem);
-  letter-spacing: -0.01em;
+  font-size: clamp(1.9rem, 6vw, 2.6rem);
+  letter-spacing: -0.015em;
 }
 
 .muted {
@@ -23,7 +23,7 @@
 
 .sectionHeading {
   margin: var(--space-large) 0 0;
-  font-size: 1.25rem;
+  font-size: 1.4rem;
 }
 
 .error {
@@ -43,6 +43,17 @@
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+  transition:
+    box-shadow 160ms ease,
+    scale 120ms ease;
+}
+
+.button:hover {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+
+.button:active:not(:disabled) {
+  scale: 0.97;
 }
 
 .button:disabled,
@@ -73,15 +84,28 @@
   background: var(--color-surface);
   color: var(--color-text);
   text-decoration: none;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .card:hover {
   border-color: var(--color-accent);
+  box-shadow: 0 12px 28px -20px color-mix(in srgb, var(--color-accent) 60%, transparent);
 }
 
 .cardTitle {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1.3rem;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-small);
+  margin: var(--space-small) 0 0;
+  color: var(--color-text-muted);
 }
 
 .badge {

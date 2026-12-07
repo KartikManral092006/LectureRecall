@@ -14,8 +14,9 @@ export default async function CoursePage({ params }) {
   const lectures = await listLecturesForCourse(getDatabase(), membership.courseId);
   return (
     <main className={ui.page}>
-      <p className={ui.muted}>
-        {membership.code} · <span className={ui.badge}>{membership.role}</span>
+      <p className={ui.cardMeta}>
+        <span>{membership.code}</span>
+        <span className={ui.badge}>{membership.role}</span>
       </p>
       <h1 className={ui.title}>{membership.title}</h1>
       <AskQuestion courseId={membership.courseId} />

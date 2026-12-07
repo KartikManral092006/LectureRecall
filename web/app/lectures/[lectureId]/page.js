@@ -68,11 +68,13 @@ export default async function LecturePage({ params, searchParams }) {
   return (
     <main className={styles.page}>
       <Link href={`/courses/${membership.courseId}`} className={styles.courseLink}>
-        {membership.code} · {membership.title}
+        {membership.title} ({membership.code})
       </Link>
       <h1 className={ui.title}>{lecture.title}</h1>
-      <p className={ui.muted}>
-        Lecture {lecture.number} · {formatDuration(lecture.durationSeconds)} ·{" "}
+      <p className={ui.cardMeta}>
+        <span>
+          Lecture {lecture.number}, {formatDuration(lecture.durationSeconds)} long
+        </span>
         <span className={ui.badge}>{lectureStatusLabel(lecture.status)}</span>
       </p>
       <StudyLinks

@@ -22,8 +22,9 @@ export default async function MyCoursesPage() {
             <li key={course.courseId}>
               <Link href={`/courses/${course.courseId}`} className={ui.card}>
                 <h2 className={ui.cardTitle}>{course.title}</h2>
-                <p className={ui.muted}>
-                  {course.code} · <span className={ui.badge}>{course.role}</span>
+                <p className={ui.cardMeta}>
+                  <span>{course.code}</span>
+                  <span className={ui.badge}>{course.role}</span>
                 </p>
               </Link>
             </li>

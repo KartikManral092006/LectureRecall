@@ -1,6 +1,8 @@
 .header {
+  position: relative;
+  z-index: 2;
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: var(--color-background);
 }
 
 .nav {
@@ -9,18 +11,27 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-small) var(--space-medium);
-  max-width: var(--content-width);
+  max-width: var(--wide-width);
   margin: 0 auto;
   padding: var(--space-small) var(--space-medium);
+}
+
+@media (min-width: 48rem) {
+  .nav {
+    padding-inline: var(--space-large);
+  }
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  color: var(--color-accent);
-  font-size: 1.125rem;
-  font-weight: 700;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--color-margin);
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
   text-decoration: none;
 }
 

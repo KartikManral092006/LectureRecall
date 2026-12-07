@@ -4,8 +4,14 @@
 }
 
 .nav {
-  max-width: var(--content-width);
+  max-width: var(--wide-width);
   margin: 0 auto;
   padding: var(--space-small) var(--space-medium);
   font-size: 0.875rem;
+}
+
+@media (min-width: 48rem) {
+  .nav {
+    padding-inline: var(--space-large);
+  }
 }

@@ -1929,3 +1929,37 @@ seconds, so the first search after a quiet spell always failed once.
   credit, no wait); faster startup probes (saves up to 12 seconds, not enough alone).
 - **Trade-off:** the first student after a quiet spell waits close to a minute. A real outage
   also takes 90 seconds to show the "search unavailable" message instead of 30.
+
+## 096: A notebook look, with scroll animation only on the landing page
+
+**Phase 8.** The owner asked for a more animated, professional interface using GSAP, Lenis and
+Three.js, with ideas from component libraries such as 21st.dev, Aceternity and Magic UI. They
+chose: the full treatment on the signed-out home page only, quiet motion inside the app, the
+library patterns rewritten in plain JavaScript and CSS Modules, and a waveform hero.
+
+- **Look:** a classroom notebook in light mode (paper `#FAFBFE`, royal-blue ink `#1E3A9E`,
+  ruled-line borders) and a chalkboard in dark mode. A red margin line (`--color-margin`) marks
+  timestamps and lecture numbers everywhere: in search results, citations, the lecture list and
+  the landing page. Type is Eczar for headings and Anek Devanagari for text, both loaded with
+  `next/font` and both drawing Devanagari, so Hindi questions match the Latin text.
+- **Landing page (`web/components/landing/`):** a Three.js point cloud shaped like a sound wave
+  becomes transcript lines, then a timeline, and a red playhead lands on one moment as the
+  visitor scrolls through "how it works" (GSAP ScrollTrigger, smoothed by Lenis). The point
+  shapes are pure functions in `web/lib/waveform-shapes.js`, tested with `node --test`. The
+  headline reveal, typed question demo, magnetic button and question marquee are rewrites of
+  common library patterns, not copied code.
+- **Inside the app:** CSS only. Results and answers settle in with a short fade, buttons react to
+  presses. No GSAP, Lenis or Three.js is loaded outside the home page.
+- **Reduced motion:** every animation is off, Lenis is not started, and the 3D scene draws one
+  still frame of the finished timeline. Without WebGL the canvas stays empty and the page still
+  reads correctly.
+- **Weight:** the home page loads GSAP, Lenis and its own code in one chunk of about 55 KB
+  gzipped. Three.js (about 186 KB gzipped) is fetched after the page is interactive. Sizes are
+  from the production build on 2026-12-07.
+- **Alternatives:** installing the libraries' React/Tailwind/TypeScript components (would break
+  the JavaScript-only and CSS Modules rules); animating the whole app (slower pages for
+  students on phones, more motion than a study tool needs); a 2D canvas or SVG hero (lighter,
+  but the owner asked for Three.js).
+- **Trade-off:** about 240 KB more JavaScript on the first visit to the home page, and three
+  dependencies to keep up to date. GSAP is free under its Standard license, not an open-source
+  one; Lenis and Three.js are MIT.
