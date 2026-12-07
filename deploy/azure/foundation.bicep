@@ -50,10 +50,11 @@ resource modelShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-
   }
 }
 
-resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
+resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
   name: environmentName
   location: location
   properties: {
+    environmentMode: 'WorkloadProfiles'
     workloadProfiles: [
       {
         name: 'Consumption'
@@ -63,7 +64,7 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
-resource lectureStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
+resource lectureStorage 'Microsoft.App/managedEnvironments/storages@2026-07-01' = {
   parent: environment
   name: 'lectures'
   properties: {
@@ -76,7 +77,7 @@ resource lectureStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' 
   }
 }
 
-resource modelStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
+resource modelStorage 'Microsoft.App/managedEnvironments/storages@2026-07-01' = {
   parent: environment
   name: 'models'
   properties: {

@@ -1901,3 +1901,17 @@ subscription is disabled, not billed). `docs/deployment.md` has every step.
   - Lectures need a manual upload step.
   - The pilot depends on the student credit.
   - There are no backups beyond what Neon keeps.
+
+## 094: The Container Apps environment is created in workload profiles mode
+
+**Phase 8.** Changes 093's environment definition. The first deploy created the environment in
+Express mode, which Azure now chooses when no mode is given, and Express environments refuse
+Azure Files storage (`ExpressEnvironmentResourceNotSupported`), which 093 relies on for videos
+and models.
+
+- **`environmentMode: 'WorkloadProfiles'`** is set in `deploy/azure/foundation.bicep`, with API
+  version 2026-07-01, the first that documents the property. The apps still run on the free
+  Consumption profile, so no dedicated-plan management fee applies.
+- **Alternatives:** Express mode with videos and models in the images or on another service
+  (bigger images on every cold start, or code changes in the video route).
+- **Trade-off:** the environment takes longer to create than an Express one.

@@ -105,13 +105,24 @@ for model in models--intfloat--multilingual-e5-base models--cross-encoder--mmarc
 done
 ```
 
+If the upload stops with `ImportError: No module named expat`, the Python that Homebrew's Azure
+CLI uses expects a newer `/usr/lib/libexpat` than your macOS has. Run the same command through
+that Python with Homebrew's own expat (adjust the version folders to what is installed):
+
+```bash
+DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib \
+PYTHONPATH=/opt/homebrew/Caskroom/azure-cli/2.94.0/libexec/lib/python3.14/site-packages \
+/opt/homebrew/opt/python@3.14/bin/python3.14 -sm azure.cli storage file upload-batch ...
+```
+
 This uploads about 1.6 GB. The local cache stores each file once in `blobs/` and links to it from
 `snapshots/`; the upload follows those links, so the share holds real files and `blobs/` is not
 needed. ai_api runs with `HF_HUB_OFFLINE=1`, so it never downloads anything.
 
 ## 5. Build and push the images
 
-Azure runs `linux/amd64`, so the images are built for it even on an Apple silicon Mac. The tag is
+Azure runs `linux/amd64`, so the images are built for it even on an Apple silicon Mac. They are
+built locally because building in the registry (`az acr build`) is not offered in `malaysiawest`. The tag is
 the commit, so each deploy names exactly what it runs. Commit first, or the tag will not match
 the code.
 

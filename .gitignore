@@ -30,3 +30,4 @@ __pycache__
 docs/phase-guide.md
 deploy/azure/apps.parameters.json
 deploy/azure/names.env
+deploy/azure/neon.env
