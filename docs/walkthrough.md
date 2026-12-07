@@ -786,3 +786,26 @@ python -m eval.readme_results
      newest final answer result in eval/results/
   -> README.md between <!-- results:start --> and <!-- results:end -->
 ```
+
+### Deployed on Azure
+
+The pilot runs the same code in other places (DECISIONS 093, [deployment.md](deployment.md)):
+
+```
+phone browser --https--> web app (Container Apps, scales to zero)
+                           ├──> Neon PostgreSQL (sslmode=verify-full)
+                           ├──> /app/storage = Azure Files share "lectures", read-only
+                           │      video route streams courses/<code>/lecture-NNN/video.mp4
+                           └──> ai_api's internal https address, with the token
+                                  (Container Apps, internal ingress, scales to zero)
+                                  ├──> Neon PostgreSQL
+                                  └──> /app/models = Azure Files share "models", read-only
+
+owner's Mac
+  npm run import-lecture (DATABASE_URL = Neon) -> storage/ on the Mac + lecture row and job in Neon
+  python -m ai_service.worker (DATABASE_URL = Neon) -> audio, transcript, chunks, embeddings
+  az storage file upload-batch -> video.mp4 files to the "lectures" share
+```
+
+The first request after an idle spell starts the web app and, for a search or a question, ai_api,
+which loads both models before it accepts requests.

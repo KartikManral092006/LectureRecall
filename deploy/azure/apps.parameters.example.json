@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "registryName": { "value": "change-me-registry-name" },
+    "imageTag": { "value": "change-me-git-commit" },
+    "webDatabaseUrl": {
+      "value": "postgresql://change-me-user:change-me-password@change-me-host/neondb?sslmode=verify-full"
+    },
+    "aiDatabaseUrl": {
+      "value": "postgresql://change-me-user:change-me-password@change-me-host/neondb?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
+    },
+    "internalApiToken": { "value": "change-me-run-openssl-rand-hex-32" },
+    "betterAuthSecret": { "value": "change-me-run-openssl-rand-hex-32" },
+    "googleClientId": { "value": "change-me.apps.googleusercontent.com" },
+    "googleClientSecret": { "value": "change-me-google-client-secret" },
+    "privacyContactEmail": { "value": "" },
+    "embeddingModel": { "value": "intfloat/multilingual-e5-base" },
+    "embeddingDimensions": { "value": 768 },
+    "rerankerModel": { "value": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1" },
+    "llmApiKey": { "value": "" },
+    "llmModel": { "value": "openai/gpt-oss-120b" },
+    "llmInputPricePerMtok": { "value": "0.33" },
+    "llmOutputPricePerMtok": { "value": "0.71" },
+    "questionsPerUserPerDay": { "value": 20 },
+    "questionsGlobalPerDay": { "value": 300 }
+  }
+}

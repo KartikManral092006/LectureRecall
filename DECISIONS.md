@@ -1849,3 +1849,55 @@ remove it.
 - **Alternatives:** copying tables by hand (the rule forbids it); linking to the summaries only
   (a reader would have to open four files).
 - **Trade-off:** a new results format needs a change to the generator.
+
+## 093: Pilot hosting on Azure Container Apps and Neon
+
+**Phase 8.** The phase asks for free or very low-budget hosting. The owner wanted it free, without
+a server to manage, and chose Azure for Students (no card; when the credit runs out the
+subscription is disabled, not billed). `docs/deployment.md` has every step.
+
+- **Web app and ai_api on Azure Container Apps** (Consumption plan, `deploy/azure/*.bicep`).
+  It runs the containers we already build, gives the web app an https address, scales each app
+  to zero when idle, and has a monthly free grant per subscription.
+- **ai_api keeps no public address.** Its ingress is internal, so only apps in the same Container
+  Apps environment can reach it; the web app calls its internal https address with the token.
+  This keeps the rule in CLAUDE.md's architecture section.
+- **Region `malaysiawest`.** The student subscription's policy allows five regions; four offer
+  Container Apps, and Malaysia West is next to Neon's Singapore region, which matters because a
+  search makes several database queries.
+- **PostgreSQL on Neon's free plan** (pgvector supported, no server). Connections use
+  `sslmode=verify-full`. The Python form also names the certificate file, because psycopg's
+  bundled OpenSSL looks in `/usr/lib/psycopg-openssl`, which does not exist.
+- **Videos and search models on Azure Files shares, mounted read-only.** The video route and
+  the Hugging Face cache read ordinary folders, so no code changed. ai_api runs with
+  `HF_HUB_OFFLINE=1`.
+- **The worker runs on the owner's Mac against Neon**, only while lectures are imported or notes
+  generated. It never serves HTTP; running it in the cloud would cost money all month, and its
+  5-second polling would keep Neon from sleeping.
+- **Sizes:** ai_api 1.25 vCPU and 2.5 GiB (both models loaded and one search used about 1.6 GB in
+  a check run in the ai_service image; that run is not saved in the repository), web app 0.5 vCPU
+  and 1 GiB, each 0 to 1 replicas.
+- **A startup probe** gives ai_api up to 160 seconds, because it loads its models before it
+  listens.
+- **Images in Azure Container Registry (Basic, about $5 a month) with its admin login,** stored
+  as a Container Apps secret. A managed identity with a role assignment avoids that password but
+  adds a step that can fail on student subscriptions.
+- **Bicep instead of CLI commands,** because Azure Files mounts cannot be set with CLI flags, and
+  one file that can be deployed again is easier to review than an edited export.
+- **The web image** is built from `web/Dockerfile` with Next.js standalone output.
+  `web/.dockerignore` keeps `.env` files out of the image.
+- **Alternatives:**
+  - a Hugging Face Docker Space (now needs a paid plan);
+  - Railway, Render or Koyeb free plans (0.5 GB of memory);
+  - Oracle Always Free or another virtual machine (a server to manage, which the owner did not
+    want);
+  - a college machine;
+  - Vercel for the web app (ai_api would need a public address);
+  - a hosted model API such as Cloudflare Workers AI (other models, and transcript text sent to
+    one more provider).
+- **Trade-offs:**
+  - The first search after an idle spell waits for ai_api to load its models. This is not
+    measured yet, and the search route gives up after 30 seconds.
+  - Lectures need a manual upload step.
+  - The pilot depends on the student credit.
+  - There are no backups beyond what Neon keeps.

@@ -1,0 +1,234 @@
+# Deploying to Azure
+
+How LectureRecall runs for the pilot (DECISIONS 093). Nothing here is needed for local use.
+
+| part | where it runs | why there |
+|------|---------------|-----------|
+| web app | Azure Container Apps, public https address | the only part students reach |
+| ai_api | Azure Container Apps, internal address only | needs 2.5 GiB for the search models; only the web app can call it |
+| PostgreSQL with pgvector | Neon free plan, Singapore | free, and next to Azure's Malaysia West region |
+| lecture videos, search models | Azure Files shares, mounted read-only into the apps | the apps read them as ordinary folders |
+| worker | your Mac, only while importing lectures or generating notes | it never serves HTTP, so it does not need to be online |
+
+Both apps scale to zero when nobody uses them, so the subscription pays only while they run.
+
+## What you need
+
+- An Azure for Students subscription, and the Azure CLI signed in to it (`az login`). The
+  subscription allows only some regions; this guide uses `malaysiawest`.
+- A Neon project with PostgreSQL 17 in the AWS Asia Pacific (Singapore) region.
+- Docker Desktop and about 8 GB of free disk for building the two images.
+- The Google OAuth client from the [quick start](../README.md#quick-start).
+- The search models in `models/huggingface`. They are downloaded the first time ai_api starts
+  locally.
+
+Commands run from the repository root unless they start with `cd web`.
+
+## 1. Choose names
+
+Registry and storage account names must be unique across Azure, so they get a random suffix.
+The names are saved in `deploy/azure/names.env` (git-ignored), so later sessions reuse them:
+
+```bash
+suffix=$(openssl rand -hex 3)
+cat > deploy/azure/names.env <<EOF
+RESOURCE_GROUP=lecturerecall
+LOCATION=malaysiawest
+REGISTRY_NAME=lecturerecall$suffix
+STORAGE_ACCOUNT=lecturerecall$suffix
+EOF
+set -a; . deploy/azure/names.env; set +a
+```
+
+In every later terminal, load them again with `set -a; . deploy/azure/names.env; set +a`.
+
+## 2. Create the registry, storage and environment
+
+Once per subscription, allow the three services:
+
+```bash
+az provider register -n Microsoft.App --wait
+az provider register -n Microsoft.ContainerRegistry --wait
+az provider register -n Microsoft.Storage --wait
+```
+
+Then create the resource group and everything in `deploy/azure/foundation.bicep`:
+
+```bash
+az group create --name "$RESOURCE_GROUP" --location "$LOCATION"
+az deployment group create --resource-group "$RESOURCE_GROUP" \
+  --template-file deploy/azure/foundation.bicep \
+  --parameters registryName="$REGISTRY_NAME" storageAccountName="$STORAGE_ACCOUNT" \
+  --query properties.outputs
+```
+
+The output shows `webAddress` and `googleRedirectUri`. In the Google Cloud console, add
+`googleRedirectUri` to your OAuth client's authorized redirect URIs. To let students sign in,
+publish the OAuth consent screen (set it to "In production"). While it is in testing, only the
+test users you list can sign in.
+
+## 3. Prepare the database
+
+In the Neon dashboard, copy the connection string for a direct connection (not the pooled one).
+You need it in three forms. Keep everything up to `?` and replace the rest:
+
+| used by | ends with |
+|---------|-----------|
+| web app and `npm run` scripts | `?sslmode=verify-full` |
+| ai_api on Azure | `?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt` |
+| worker on your Mac | `?sslmode=verify-full&sslrootcert=/etc/ssl/cert.pem` |
+
+`verify-full` checks that the server really is Neon. The Python forms name the certificate file
+because psycopg's own OpenSSL looks for certificates in a folder that does not exist.
+
+Create the tables, the course and its members. `read -rs` waits for you to paste the connection
+string and press Enter; it keeps the string out of your shell history and off the screen:
+
+```bash
+cd web
+read -rs NEON_WEB_URL && export NEON_WEB_URL
+DATABASE_URL="$NEON_WEB_URL" npm run migrate
+DATABASE_URL="$NEON_WEB_URL" npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
+DATABASE_URL="$NEON_WEB_URL" npm run add-member -- --course CS-OS-2026 --email you@example.com --role teacher
+```
+
+A `DATABASE_URL` set in the shell wins over the one in `web/.env.local`.
+
+## 4. Upload the search models
+
+```bash
+for model in models--intfloat--multilingual-e5-base models--cross-encoder--mmarco-mMiniLMv2-L12-H384-v1; do
+  for part in refs snapshots; do
+    az storage file upload-batch --account-name "$STORAGE_ACCOUNT" --destination models \
+      --source models --pattern "huggingface/hub/$model/$part/*"
+  done
+done
+```
+
+This uploads about 1.6 GB. The local cache stores each file once in `blobs/` and links to it from
+`snapshots/`; the upload follows those links, so the share holds real files and `blobs/` is not
+needed. ai_api runs with `HF_HUB_OFFLINE=1`, so it never downloads anything.
+
+## 5. Build and push the images
+
+Azure runs `linux/amd64`, so the images are built for it even on an Apple silicon Mac. The tag is
+the commit, so each deploy names exactly what it runs. Commit first, or the tag will not match
+the code.
+
+```bash
+az acr login --name "$REGISTRY_NAME"
+tag=$(git rev-parse --short HEAD)
+docker buildx build --platform linux/amd64 --push \
+  -t "$REGISTRY_NAME.azurecr.io/lecturerecall-ai:$tag" ai_service
+docker buildx build --platform linux/amd64 --push \
+  -t "$REGISTRY_NAME.azurecr.io/lecturerecall-web:$tag" web
+echo "$tag"
+```
+
+The first build takes a while: the AI image is about 2.8 GB. Afterwards, free the space with
+`docker image rm "$REGISTRY_NAME.azurecr.io/lecturerecall-ai:$tag"`.
+
+## 6. Deploy the apps
+
+```bash
+cp deploy/azure/apps.parameters.example.json deploy/azure/apps.parameters.json
+```
+
+Fill in `deploy/azure/apps.parameters.json` (git-ignored; never commit it):
+
+- `registryName`: `$REGISTRY_NAME`; `imageTag`: the tag printed in step 5.
+- `webDatabaseUrl` and `aiDatabaseUrl`: the first two forms from step 3.
+- `internalApiToken` and `betterAuthSecret`: new values from `openssl rand -hex 32`, not the
+  local ones.
+- `googleClientId`, `googleClientSecret`: from the Google Cloud console.
+- `llmApiKey`: the Groq key, or `""` for search results only (DECISIONS 063).
+- `privacyContactEmail`: optional, shown on the privacy page.
+- The model names, prices and limits are the same as in `.env.example`.
+
+Then:
+
+```bash
+az deployment group create --resource-group "$RESOURCE_GROUP" \
+  --template-file deploy/azure/apps.bicep \
+  --parameters @deploy/azure/apps.parameters.json \
+  --query properties.outputs.webAddress.value
+```
+
+Open the printed address on your phone and sign in. Run the same command after every change: a
+new image tag or a new setting makes a new revision; unchanged settings change nothing.
+
+## 7. Import lectures
+
+Lectures are imported on your Mac into the Neon database, processed by the worker on your Mac,
+then their videos are uploaded to the share:
+
+```bash
+cd web
+read -rs NEON_WEB_URL && export NEON_WEB_URL
+DATABASE_URL="$NEON_WEB_URL" npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
+```
+
+In another terminal, from the repository root, run the worker against Neon until the lecture
+shows as searchable, then stop it with Ctrl+C:
+
+```bash
+source .venv/bin/activate
+set -a; . ./.env; set +a
+export HF_HOME=models/huggingface
+read -rs NEON_WORKER_URL
+DATABASE_URL="$NEON_WORKER_URL" python -m ai_service.worker
+```
+
+Stop the worker when it has nothing to do: while it runs it checks for jobs every 5 seconds,
+which keeps the Neon database awake and uses its monthly compute hours. Long lectures can still be
+transcribed in a GPU notebook and imported with `python -m ai_service.import_transcript`, with the
+same `DATABASE_URL`.
+
+Upload the videos (audio and transcripts stay on your Mac; the web app only streams videos):
+
+```bash
+set -a; . deploy/azure/names.env; set +a
+az storage file upload-batch --account-name "$STORAGE_ACCOUNT" --destination lectures \
+  --source storage --pattern "courses/*/lecture-*/video.mp4"
+```
+
+Notes and quizzes: when a teacher presses Generate on the review page, the jobs wait in Neon
+until you run the worker with `LLM_API_KEY` set in `.env`.
+
+## Checking it
+
+```bash
+az containerapp logs show --resource-group "$RESOURCE_GROUP" --name lecturerecall-ai --follow
+az containerapp logs show --resource-group "$RESOURCE_GROUP" --name lecturerecall --follow
+az containerapp revision list --resource-group "$RESOURCE_GROUP" --name lecturerecall-ai -o table
+```
+
+After the first deploy, time the first search after the apps have been idle for 10 minutes.
+ai_api loads its models before it accepts requests, and the web app gives up on a search after
+30 seconds (`AI_API_TIMEOUT_MS` in `web/lib/search.js`). If the first search fails and the
+second works, the cold start is longer than that; record the measured time and choose between a
+longer timeout and keeping one ai_api replica running (about $39 a month at the idle rate,
+before the free grant).
+
+## Cost
+
+Prices from Azure's retail price list for `malaysiawest`, read on 2026-12-07:
+
+| item | price | for the pilot |
+|------|-------|---------------|
+| Container Apps, beyond the free grant | $0.000028 per vCPU-second, $0.000004 per GiB-second | free for about 28 hours a month with both apps running; then about $0.16 an hour for ai_api and $0.06 an hour for the web app |
+| Container Registry, Basic | $0.1666 a day | about $5 a month |
+| Azure Files | $0.06 per GB a month | under $1 for the models and 10 GB of video |
+
+The free grant is 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests a month per
+subscription. Everything is paid from the student credit; when the credit runs out the
+subscription is disabled, not billed. Set a budget alert in Cost Management.
+
+## Removing everything
+
+```bash
+az group delete --name "$RESOURCE_GROUP"
+```
+
+This deletes the apps, the registry and the shares (with the uploaded videos). The Neon project is
+deleted from the Neon dashboard.

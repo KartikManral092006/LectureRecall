@@ -90,7 +90,8 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
 - ai_api has no notion of users. The web app decides who may see which course, then calls
   ai_api with the internal token. ai_api refuses every request without the correct token.
 - ai_api's host port is bound to 127.0.0.1, so it is not reachable from the network.
-  In deployment it must sit on a private network with no public address.
+  In deployment it must sit on a private network with no public address (on Azure: internal
+  ingress in the Container Apps environment, DECISIONS 093).
 - The worker never serves HTTP. It only takes jobs from the jobs table.
 
 ## Stack
@@ -128,6 +129,8 @@ lecturerecall/
 ├── README.md
 ├── DECISIONS.md
 ├── docker-compose.yml
+├── deploy/azure/              Bicep for the pilot on Azure Container Apps (DECISIONS 093):
+│                              foundation.bicep, apps.bicep, apps.parameters.example.json
 ├── pyproject.toml              ruff and pytest configuration for all Python code
 ├── conftest.py                 test database fixtures for all Python tests
 ├── requirements-dev.txt        host-side Python tools: runtime deps, pytest, ruff
@@ -141,6 +144,7 @@ lecturerecall/
 │   │                           study-review-updates/-store, user-deletion)
 │   ├── scripts/                command-line scripts run with npm run (delete-user: 089)
 │   ├── tests/                  node --test files: *.test.js
+│   ├── Dockerfile              standalone production image for Azure (DECISIONS 093)
 │   └── .env.example
 ├── ai_service/                 Python package: ai_api, ai_worker, pipeline, training
 │   ├── Dockerfile
@@ -203,6 +207,7 @@ lecturerecall/
 └── docs/
     ├── walkthrough.md
     ├── operations.md           running every part, the evaluations and the checks
+    ├── deployment.md           the pilot on Azure and Neon, step by step (DECISIONS 093)
     ├── permissions.md          who allowed which recordings to be used, and conditions
     └── failure-analysis.md     written by the owner, not by Claude
 ```
@@ -373,7 +378,8 @@ every prompt it received. Cost is
 
 ## Security
 
-- Never commit `.env` or `web/.env.local`. Only the `.env.example` files, with placeholders.
+- Never commit `.env`, `web/.env.local` or `deploy/azure/apps.parameters.json`. Only the
+  example files, with placeholders.
 - ai_api compares the internal token in constant time and refuses to start without a valid one.
 - Every web page and route that touches course data checks course membership on the server.
   The browser is never trusted with a course id it has not been checked against.
@@ -439,4 +445,5 @@ pytest
 ruff check .
 ruff format --check .
 docker compose down
+az deployment group create --resource-group lecturerecall --template-file deploy/azure/apps.bicep --parameters @deploy/azure/apps.parameters.json   (deploy, docs/deployment.md)
 ```

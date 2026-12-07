@@ -115,6 +115,7 @@ Not run yet. Command: `python -m eval.final --judge-validation eval/results/judg
 - [docs/walkthrough.md](docs/walkthrough.md): how data moves through the system
 - [DECISIONS.md](DECISIONS.md): every non-obvious decision, with the alternatives and trade-offs
 - [docs/operations.md](docs/operations.md): running every part, the evaluations and the checks
+- [docs/deployment.md](docs/deployment.md): the pilot on Azure Container Apps and Neon
 - [docs/permissions.md](docs/permissions.md): which recordings may be used, and how
 - The privacy page (`/privacy` in the app): what is stored about students and how to ask for
   deletion
@@ -137,8 +138,9 @@ Not run yet. Command: `python -m eval.final --judge-validation eval/results/judg
   is no admin page.
 - **Accessibility was checked by automated tools.** Every page was checked at 360 px with axe-core
   and a keyboard-only script, not with screen-reader users.
-- **One machine.** The services run with Docker Compose on one server, with no replicas or
-  automatic backups.
+- **One replica, credit-funded.** The pilot runs one copy of each app on Azure for Students
+  credit, scaled to zero when idle, so the first search after a quiet spell waits for the
+  models to load. There are no backups beyond what the free database plan keeps.
 
 ## Future work
 
