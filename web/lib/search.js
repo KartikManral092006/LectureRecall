@@ -6,7 +6,7 @@ import { MAX_QUESTION_LENGTH, SEARCH_MODES } from "./search-options.js";
 
 export const RESULT_COUNT = 10;
 export const PREVIEW_LENGTH = 220;
-export const AI_API_TIMEOUT_MS = 30_000;
+export const AI_API_TIMEOUT_MS = 90_000;
 export const INVALID_JSON_MESSAGE = "Send the search as JSON with a question and a mode.";
 export const EMPTY_QUESTION_MESSAGE = "Type a question or some words to search for.";
 export const LONG_QUESTION_MESSAGE = `Questions can be at most ${MAX_QUESTION_LENGTH} characters.`;

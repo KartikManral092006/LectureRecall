@@ -1915,3 +1915,17 @@ and models.
 - **Alternatives:** Express mode with videos and models in the images or on another service
   (bigger images on every cold start, or code changes in the video route).
 - **Trade-off:** the environment takes longer to create than an Express one.
+
+## 095: Search waits 90 seconds for ai_api
+
+**Phase 8.** Changes the 30-second search timeout that 093 lists as a trade-off. On Azure, ai_api
+scales to zero. The first request after an idle spell took about 52 seconds (2026-12-07, from
+Azure's system log: 19 s to pull the image again, then model loading). Search gave up after 30
+seconds, so the first search after a quiet spell always failed once.
+
+- **`AI_API_TIMEOUT_MS` is 90 seconds**, the same as `ANSWER_TIMEOUT_MS`, so search and answers
+  survive a cold start. A warm search still returns in about a second.
+- **Alternatives:** keeping one ai_api replica running (about $39 a month from the student
+  credit, no wait); faster startup probes (saves up to 12 seconds, not enough alone).
+- **Trade-off:** the first student after a quiet spell waits close to a minute. A real outage
+  also takes 90 seconds to show the "search unavailable" message instead of 30.

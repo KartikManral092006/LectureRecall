@@ -214,12 +214,12 @@ az containerapp logs show --resource-group "$RESOURCE_GROUP" --name lecturerecal
 az containerapp revision list --resource-group "$RESOURCE_GROUP" --name lecturerecall-ai -o table
 ```
 
-After the first deploy, time the first search after the apps have been idle for 10 minutes.
-ai_api loads its models before it accepts requests, and the web app gives up on a search after
-30 seconds (`AI_API_TIMEOUT_MS` in `web/lib/search.js`). If the first search fails and the
-second works, the cold start is longer than that; record the measured time and choose between a
-longer timeout and keeping one ai_api replica running (about $39 a month at the idle rate,
-before the free grant).
+The first search or question after an idle spell waits for ai_api to start: Azure pulls the
+image again and ai_api loads its models before it accepts requests. On 2026-12-07 this took about
+52 seconds from scheduling to the answer, so the web app waits up to 90 seconds for both search
+(`AI_API_TIMEOUT_MS` in `web/lib/search.js`) and answers (`ANSWER_TIMEOUT_MS` in
+`web/lib/answers.js`), DECISIONS 095. Keeping one ai_api replica running removes the wait but
+costs about $39 a month at the idle rate, before the free grant.
 
 ## Cost
 
