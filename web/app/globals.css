@@ -1,36 +1,47 @@
 :root {
-  --color-background: #fafbfe;
+  --color-background: #f3f3f1;
   --color-surface: #ffffff;
-  --color-text: #1f2330;
-  --color-text-muted: #5b6275;
-  --color-accent: #1e3a9e;
+  --color-text: #1b1c20;
+  --color-text-muted: #5f616a;
+  --color-accent: #7b1e2c;
+  --color-accent-strong: #5e1621;
   --color-accent-text: #ffffff;
-  --color-border: #d8deee;
-  --color-margin: #c8243f;
-  --color-danger: #a3261b;
+  --color-border: #d5d6da;
+  --color-margin: #7b1e2c;
+  --color-danger: #b42318;
+  --color-metal: #b9bcc3;
+  --color-metal-dim: #dcdee2;
+  --sheen: linear-gradient(180deg, #ffffff 0%, #f8f8f9 100%);
+  --shadow-card: 0 1px 2px rgb(27 28 32 / 6%), 0 10px 28px -16px rgb(27 28 32 / 22%);
   --font-body: var(--font-anek), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: var(--font-eczar), Georgia, serif;
+  --font-display: var(--font-martel), Georgia, serif;
   --space-small: 0.5rem;
   --space-medium: 1rem;
   --space-large: 2rem;
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --content-width: 48rem;
-  --wide-width: 72rem;
+  --wide-width: 74rem;
+  --header-height: 4rem;
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-background: #18211d;
-    --color-surface: #1f2a25;
-    --color-text: #eef0ea;
-    --color-text-muted: #aeb7af;
-    --color-accent: #9db8ff;
-    --color-accent-text: #10204f;
-    --color-border: #33413a;
-    --color-margin: #ff8a96;
+    --color-background: #131315;
+    --color-surface: #1c1c20;
+    --color-text: #ececee;
+    --color-text-muted: #a3a5ad;
+    --color-accent: #d9727f;
+    --color-accent-strong: #e8909b;
+    --color-accent-text: #1a0c0f;
+    --color-border: #2e2f35;
+    --color-margin: #d9727f;
     --color-danger: #ff8a7a;
+    --color-metal: #a4a7af;
+    --color-metal-dim: #3d3f45;
+    --sheen: linear-gradient(180deg, #202025 0%, #1b1b1f 100%);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 40%), 0 14px 30px -16px rgb(0 0 0 / 70%);
     color-scheme: dark;
   }
 }
@@ -51,7 +62,7 @@ body {
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: 1.0625rem;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -59,8 +70,9 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 600;
-  line-height: 1.15;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 
 a {
@@ -72,7 +84,7 @@ button {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
 }
 
 :focus-visible {

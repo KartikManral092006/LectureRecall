@@ -1963,3 +1963,43 @@ library patterns rewritten in plain JavaScript and CSS Modules, and a waveform h
 - **Trade-off:** about 240 KB more JavaScript on the first visit to the home page, and three
   dependencies to keep up to date. GSAP is free under its Standard license, not an open-source
   one; Lenis and Three.js are MIT.
+
+## 097: Mercury and maroon, with a product tour and a pipeline diagram
+
+**Phase 8.** Changes 096's palette, fonts and landing page. The owner did not like 096's
+notebook look and asked for a cleaner, more professional and more graphic interface. They chose
+a mercury and maroon palette over three alternatives (oxford ink and brass, graphite and emerald,
+aubergine and champagne), animated product mockups, an animated pipeline diagram and a richer 3D
+hero, applied to the whole app.
+
+- **Palette:** cool mercury surfaces (`#F3F3F1`, white cards with a faint silver sheen, `#D5D6DA`
+  lines), graphite text (`#1B1C20`) and one maroon accent (`#7B1E2C`) for actions, citations,
+  timestamps and the playhead. Dark mode is graphite (`#131315`) with a softer rose maroon
+  (`#D9727F`). Headings use Martel, a serif drawn for both Latin and Devanagari; text stays Anek
+  Devanagari. Eczar is no longer used.
+- **3D hero:** 72 metallic bars, lit by three.js's built-in `RoomEnvironment` (no image files to
+  download), form a speech waveform, regroup into nine moments as the visitor scrolls, and one
+  moment rises in maroon under a playhead labelled "14:32 Lecture 12". The scene tilts toward the
+  pointer. The bar positions are pure functions in `web/lib/timeline-bars.js`, tested with
+  `node --test`; `lib/waveform-shapes.js` and the point-cloud shaders are removed.
+- **Product tour:** a browser-window mockup of the real flow (a Hinglish question is typed, a
+  cited answer appears, a citation is clicked, the lecture jumps to 14:32 and the transcript line
+  lights up). On wide screens it is pinned and follows the scroll; on phones it plays once when
+  it comes into view. It is labelled as an example.
+- **Pipeline diagram:** six steps (video, audio, transcript, moments, search, cited answer)
+  light up and connect as the visitor scrolls. Each step's wording matches the real system
+  (45-second passages overlapping by 5 seconds, keyword and meaning search with a reranker).
+- **Inside the app:** the same tokens, a frosted sticky header with a waveform mark, maroon
+  buttons with a slight sheen, cards and panels on the mercury surface with a soft shadow, and a
+  sign-in card. Motion stays CSS only, as in 096.
+- **Accessibility:** the default HTML is the finished state of every animation, so reduced
+  motion and no JavaScript show the final pictures. Inactive steps are shown in the muted text
+  colour, not by lowering opacity, which had failed colour contrast in axe. All twelve checked
+  pages pass axe at 360 px in light and dark mode.
+- **Weight:** the home page's own chunk with GSAP and Lenis is about 57 KB gzipped, and three.js
+  with its helpers about 190 KB gzipped, fetched after the page is interactive (production build
+  on 2026-12-07). Other pages load neither.
+- **Alternatives:** the three other palettes above; a bento grid of feature cards (offered, not
+  chosen); keeping 096's flat point cloud (lighter, less recognisable as audio).
+- **Trade-off:** a longer home page with two pinned sections, which some visitors scroll past
+  quickly, and more animation code to explain and maintain than 096.

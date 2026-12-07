@@ -1,0 +1,118 @@
+.pipeline {
+  max-width: var(--wide-width);
+  margin: 0 auto;
+  padding: 6rem var(--space-medium);
+}
+
+.title {
+  max-width: 20ch;
+  margin: 0;
+  font-size: clamp(1.8rem, 3.6vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.intro {
+  max-width: 34rem;
+  margin: 1rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 1.0625rem;
+}
+
+.stages {
+  display: grid;
+  gap: 0;
+  margin: 3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  --lit: 1;
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  align-content: start;
+  column-gap: 1rem;
+  padding-bottom: 2rem;
+}
+
+.iconBox {
+  position: relative;
+  z-index: 1;
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border: 1px solid
+    color-mix(in srgb, var(--color-accent) calc(var(--lit) * 60%), var(--color-border));
+  border-radius: 1rem;
+  background: var(--sheen);
+  box-shadow: var(--shadow-card);
+  color: color-mix(in srgb, var(--color-accent) calc(var(--lit) * 100%), var(--color-metal));
+}
+
+.connector {
+  --draw: 1;
+  position: absolute;
+  top: 3.5rem;
+  bottom: 0;
+  left: calc(1.75rem - 1px);
+  width: 2px;
+  background: linear-gradient(var(--color-accent), var(--color-metal));
+  transform: scaleY(var(--draw));
+  transform-origin: top;
+}
+
+.stageTitle {
+  margin: 0.35rem 0 0;
+  color: color-mix(in srgb, var(--color-text) calc(var(--lit) * 100%), var(--color-text-muted));
+  font-size: 1.1rem;
+}
+
+.stageText {
+  margin: 0.3rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+@media (min-width: 48rem) {
+  .pipeline {
+    padding-inline: var(--space-large);
+  }
+}
+
+@media (min-width: 64rem) {
+  .stages {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
+
+  .stage {
+    grid-template-columns: 1fr;
+    row-gap: 0.25rem;
+    padding-bottom: 0;
+  }
+
+  .iconBox {
+    grid-row: auto;
+  }
+
+  .connector {
+    top: calc(1.75rem - 1px);
+    right: -1.25rem;
+    bottom: auto;
+    left: 3.5rem;
+    width: auto;
+    height: 2px;
+    background: linear-gradient(90deg, var(--color-accent), var(--color-metal));
+    transform: scaleX(var(--draw));
+    transform-origin: left;
+  }
+
+  .stageTitle {
+    margin-top: 0.9rem;
+  }
+}
