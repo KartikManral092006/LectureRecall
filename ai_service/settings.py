@@ -39,6 +39,7 @@ class WorkerSettings:
     embedding: EmbeddingSettings | None
     llm: LLMSettings | None = None
     database_dns_server: str | None = None
+    exit_when_idle: bool = False
 
 
 @dataclass(frozen=True)
@@ -194,6 +195,15 @@ def read_database_dns_server(environment: Mapping[str, str]) -> str | None:
         ) from error
 
 
+def read_exit_when_idle(environment: Mapping[str, str]) -> bool:
+    raw_value = environment.get("WORKER_EXIT_WHEN_IDLE", "").strip().lower()
+    if raw_value in ("", "false"):
+        return False
+    if raw_value == "true":
+        return True
+    raise SettingsError(f"WORKER_EXIT_WHEN_IDLE must be true or false. Got: {raw_value}")
+
+
 def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerSettings:
     available_llm = read_llm_settings(environment)
     job_kinds = read_worker_job_kinds(environment, available_llm)
@@ -205,6 +215,7 @@ def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerS
         embedding=read_worker_embedding_settings(environment, job_kinds),
         llm=worker_llm_settings(job_kinds, available_llm),
         database_dns_server=read_database_dns_server(environment),
+        exit_when_idle=read_exit_when_idle(environment),
     )
 
 

@@ -45,6 +45,17 @@ RETURNING id
 """
 
 
+HEARTBEAT_MISSED_AFTER_SECONDS = 45
+
+COUNT_JOBS_STILL_TO_DO_SQL = """
+SELECT count(*)
+  FROM jobs
+ WHERE kind = ANY(%s)
+   AND (status = 'queued'
+        OR (status = 'running' AND updated_at < now() - make_interval(secs => %s)))
+"""
+
+
 class JobNoLongerOwnedError(Exception):
     pass
 
@@ -71,6 +82,13 @@ def claim_next_job(connection: psycopg.Connection, job_kinds: tuple[str, ...]) -
         return None
     job_id, kind, lecture_id, attempts, max_attempts, progress = row
     return Job(job_id, kind, lecture_id, attempts, max_attempts, progress)
+
+
+def count_jobs_still_to_do(connection: psycopg.Connection, job_kinds: tuple[str, ...]) -> int:
+    row = connection.execute(
+        COUNT_JOBS_STILL_TO_DO_SQL, [list(job_kinds), HEARTBEAT_MISSED_AFTER_SECONDS]
+    ).fetchone()
+    return row[0]
 
 
 def release_stale_jobs(

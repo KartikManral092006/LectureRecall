@@ -802,7 +802,13 @@ phone browser --https--> web app (Container Apps, scales to zero)
                                   ├──> Neon PostgreSQL
                                   └──> /app/models = Azure Files share "models", read-only
 
-owner's Mac
+web app, when an upload finishes or a teacher presses Generate (DECISIONS 101)
+  -> token from its managed identity (IDENTITY_ENDPOINT)
+  -> POST management.azure.com/.../jobs/lecturerecall-worker/start
+       worker job (2 vCPU, 4 GiB, WORKER_EXIT_WHEN_IDLE=true, both shares mounted)
+         takes jobs until none of its kinds is queued, then exits
+
+owner's Mac (optional, the older way)
   npm run import-lecture (DATABASE_URL = Neon) -> storage/ on the Mac + lecture row and job in Neon
   python -m ai_service.worker (DATABASE_URL = Neon) -> audio, transcript, chunks, embeddings
   az storage file upload-batch -> video.mp4 files to the "lectures" share

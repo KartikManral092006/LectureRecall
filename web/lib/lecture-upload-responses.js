@@ -148,6 +148,7 @@ export async function respondToFinishUpload({
   store,
   files,
   storageRoot,
+  startProcessing = async () => ({ started: false }),
 }) {
   const lookup = await findTeacherUpload(rawUploadId, { getCurrentUser, store });
   if (!lookup.found) {
@@ -174,7 +175,8 @@ export async function respondToFinishUpload({
       videoPath,
       moveVideo: () => files.moveWithinStorage(partialPath, finalPath),
     });
-    return jsonResponse({ lectureId }, 201);
+    const processing = await startProcessing();
+    return jsonResponse({ lectureId, processingStarted: processing.started }, 201);
   } catch (error) {
     if (error.code === UNIQUE_VIOLATION) {
       return errorResponse(`Lecture ${upload.lectureNumber} already exists in this course.`, 409);

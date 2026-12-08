@@ -2,6 +2,7 @@ param location string = resourceGroup().location
 param environmentName string = 'lecturerecall'
 param webAppName string = 'lecturerecall'
 param aiAppName string = 'lecturerecall-ai'
+param workerJobName string = 'lecturerecall-worker'
 param registryName string
 param imageTag string
 
@@ -19,6 +20,7 @@ param googleClientSecret string
 param privacyContactEmail string = ''
 param adminEmails string = ''
 
+param asrModel string = 'small'
 param embeddingModel string
 param embeddingDimensions int
 param rerankerModel string
@@ -221,9 +223,165 @@ resource aiApp 'Microsoft.App/containerApps@2024-03-01' = {
   }
 }
 
+resource workerJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: workerJobName
+  location: location
+  properties: {
+    environmentId: environment.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 10800
+      replicaRetryLimit: 1
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      registries: registryLogin
+      secrets: concat(
+        registrySecret,
+        [
+          {
+            name: 'database-url'
+            value: aiDatabaseUrl
+          }
+        ],
+        llmSecret
+      )
+    }
+    template: {
+      containers: [
+        {
+          name: 'worker'
+          image: '${registry.properties.loginServer}/lecturerecall-ai:${imageTag}'
+          command: [
+            'python'
+            '-m'
+            'ai_service.worker'
+          ]
+          resources: {
+            cpu: json('2')
+            memory: '4Gi'
+          }
+          env: concat(
+            [
+              {
+                name: 'DATABASE_URL'
+                secretRef: 'database-url'
+              }
+              {
+                name: 'STORAGE_ROOT'
+                value: storageRoot
+              }
+              {
+                name: 'WORKER_EXIT_WHEN_IDLE'
+                value: 'true'
+              }
+              {
+                name: 'HF_HOME'
+                value: '/app/models/huggingface'
+              }
+              {
+                name: 'HF_HUB_OFFLINE'
+                value: '1'
+              }
+              {
+                name: 'HF_HUB_DISABLE_TELEMETRY'
+                value: '1'
+              }
+              {
+                name: 'ASR_MODEL'
+                value: asrModel
+              }
+              {
+                name: 'EMBEDDING_MODEL'
+                value: embeddingModel
+              }
+              {
+                name: 'EMBEDDING_DIMENSIONS'
+                value: string(embeddingDimensions)
+              }
+              {
+                name: 'LLM_MODEL'
+                value: llmModel
+              }
+              {
+                name: 'LLM_INPUT_PRICE_PER_MTOK'
+                value: llmInputPricePerMtok
+              }
+              {
+                name: 'LLM_OUTPUT_PRICE_PER_MTOK'
+                value: llmOutputPricePerMtok
+              }
+            ],
+            llmKeyEnvironment
+          )
+          volumeMounts: [
+            {
+              volumeName: 'lectures'
+              mountPath: storageRoot
+            }
+            {
+              volumeName: 'models'
+              mountPath: '/app/models'
+            }
+          ]
+        }
+      ]
+      volumes: [
+        {
+          name: 'lectures'
+          storageType: 'AzureFile'
+          storageName: 'lecturevideos'
+          mountOptions: 'uid=1000,gid=1000'
+        }
+        {
+          name: 'models'
+          storageType: 'AzureFile'
+          storageName: 'models'
+        }
+      ]
+    }
+  }
+}
+
+resource jobStarterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'lecturerecall-worker-job-starter')
+  properties: {
+    roleName: 'LectureRecall worker job starter (${resourceGroup().name})'
+    description: 'Read and start Container Apps jobs. Cannot read their secrets or change them.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: [
+          'Microsoft.App/jobs/read'
+          'Microsoft.App/jobs/start/action'
+        ]
+        notActions: []
+      }
+    ]
+    assignableScopes: [
+      resourceGroup().id
+    ]
+  }
+}
+
+resource webAppCanStartWorker 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(workerJob.id, webApp.id, jobStarterRole.id)
+  scope: workerJob
+  properties: {
+    roleDefinitionId: jobStarterRole.id
+    principalId: webApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: webAppName
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     environmentId: environment.id
     workloadProfileName: 'Consumption'
@@ -307,6 +465,10 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'ADMIN_EMAILS'
               value: adminEmails
+            }
+            {
+              name: 'WORKER_JOB_RESOURCE_ID'
+              value: workerJob.id
             }
             {
               name: 'HOSTNAME'

@@ -12,7 +12,8 @@ import {
   finishUploadAsLecture,
   startOrResumeUpload,
 } from "./lecture-uploads.js";
-import { readAdminEmails, readStorageRoot } from "./settings.js";
+import { startProcessingJob, startProcessingWithoutFailing } from "./processing-job.js";
+import { readAdminEmails, readStorageRoot, readWorkerJobResourceId } from "./settings.js";
 import {
   appendToFile,
   moveWithinStorage,
@@ -20,6 +21,12 @@ import {
   readFirstBytes,
   removeStoredFile,
 } from "./storage.js";
+
+export function startLectureProcessing() {
+  return startProcessingWithoutFailing(() =>
+    startProcessingJob({ jobResourceId: readWorkerJobResourceId() }),
+  );
+}
 
 function findMembershipInDatabase(userId, courseId) {
   return findMembership(getDatabase(), userId, courseId);
@@ -57,5 +64,6 @@ export function lectureUploadDependencies() {
     },
     files: { readFileSize, appendToFile, moveWithinStorage, removeStoredFile, readFirstBytes },
     storageRoot: readStorageRoot(),
+    startProcessing: startLectureProcessing,
   };
 }

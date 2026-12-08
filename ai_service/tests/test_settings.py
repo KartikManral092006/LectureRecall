@@ -234,3 +234,17 @@ def test_worker_settings_refuse_the_dns_server_when_it_is_a_name() -> None:
 
     with pytest.raises(SettingsError, match="DATABASE_DNS_SERVER must be the IP address"):
         load_worker_settings(environment)
+
+
+def test_worker_settings_exit_when_idle_only_when_it_is_true() -> None:
+    assert load_worker_settings(VALID_ENVIRONMENT).exit_when_idle is False
+    assert load_worker_settings(
+        {**VALID_ENVIRONMENT, "WORKER_EXIT_WHEN_IDLE": "TRUE"}
+    ).exit_when_idle
+
+
+def test_worker_settings_refuse_exit_when_idle_when_it_is_not_true_or_false() -> None:
+    environment = {**VALID_ENVIRONMENT, "WORKER_EXIT_WHEN_IDLE": "yes"}
+
+    with pytest.raises(SettingsError, match="WORKER_EXIT_WHEN_IDLE must be true or false"):
+        load_worker_settings(environment)

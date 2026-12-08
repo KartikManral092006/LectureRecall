@@ -2105,3 +2105,34 @@ for a workaround in the worker.
 - **Alternatives:** keeping `Readable.toWeb` and catching the error (it is thrown outside the
   route, so it cannot be caught there); a periodic clean-up of `uploads/` (another moving part
   for a case the check above closes).
+
+## 101: The worker runs as an Azure job that the web app starts
+
+**Phase 8.** Changes 093 and 098, where the worker ran only on the owner's Mac. The owner asked
+that the whole flow work in the website: a teacher uploads, the lecture is transcribed and
+indexed without anyone running a command, and students then search and ask.
+
+- **What:** the same image and worker as before run as the Container Apps job
+  `lecturerecall-worker` (manual trigger, 2 vCPU and 4 GiB, at most 3 hours per run, one retry),
+  with the video share mounted read and write and the models share read-only. Whisper `small`
+  is in the models share next to the search models, and the job runs with `HF_HUB_OFFLINE=1`.
+- **Started by the web app.** When an upload finishes, or a teacher queues notes and a quiz, the
+  web app asks Azure to start the job (`POST .../jobs/lecturerecall-worker/start`), with a token
+  from its system-assigned managed identity, so no password is stored. If starting fails, the
+  upload still succeeds; the error is logged and the lecture waits until the next start.
+- **Exits when done.** With `WORKER_EXIT_WHEN_IDLE=true` the worker stops once no job of its kinds
+  is queued and no running job has missed its heartbeat for 45 seconds. Jobs waiting for a retry
+  count as queued, so a retry is not left behind; a job another run is working on does not, so
+  two runs never wait for each other. Job claiming already uses `FOR UPDATE SKIP LOCKED`.
+- **Least privilege.** Azure's built-in Container Apps job roles include a wildcard that also
+  allows reading a job's secrets, so the web app gets a custom role with only
+  `Microsoft.App/jobs/read` and `Microsoft.App/jobs/start/action`, on this job only. Starting a
+  job can still override its command, so whoever controls the web app could run code with the
+  job's secrets; that person could already read the database through the web app.
+- **Alternatives:** an event-driven job with KEDA's PostgreSQL scaler (no code in the web app, but
+  it queries Neon every polling interval all month, which keeps the free database awake); a
+  worker container app that is always on (simplest, paid all month, and the same polling); the
+  worker on the Mac (free, but a person has to run it, which the owner rejected).
+- **Trade-off:** each start pays for loading the speech and embedding models again, and a
+  lecture interrupted by a crash waits until the next upload or Generate starts the job again
+  (or the owner starts it by hand).

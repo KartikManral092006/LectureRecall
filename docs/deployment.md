@@ -8,7 +8,7 @@ How LectureRecall runs for the pilot (DECISIONS 093). Nothing here is needed for
 | ai_api | Azure Container Apps, internal address only | needs 2.5 GiB for the search models; only the web app can call it |
 | PostgreSQL with pgvector | Neon free plan, Singapore | free, and next to Azure's Malaysia West region |
 | lecture videos, search models | Azure Files shares; videos read and write by the web app (uploads, DECISIONS 098), models read-only by ai_api | the apps use them as ordinary folders |
-| worker | your Mac, only while importing lectures or generating notes | it never serves HTTP, so it does not need to be online |
+| worker | Azure Container Apps job `lecturerecall-worker`, started by the web app after an upload or a Generate (DECISIONS 101); it exits when nothing is left to do | it never serves HTTP and is paid only while it runs |
 
 Both apps scale to zero when nobody uses them, so the subscription pays only while they run.
 
@@ -155,6 +155,8 @@ Fill in `deploy/azure/apps.parameters.json` (git-ignored; never commit it):
 - `llmApiKey`: the Groq key, or `""` for search results only (DECISIONS 063).
 - `privacyContactEmail`: optional, shown on the privacy page.
 - `adminEmails`: comma-separated emails that may create courses in the website (yours).
+- `asrModel`: the faster-whisper model the worker job uses (`small` unless the transcription
+  evaluation chose another); it must be in the models share (step 7).
 - The model names, prices and limits are the same as in `.env.example`.
 
 Then:
@@ -169,10 +171,35 @@ az deployment group create --resource-group "$RESOURCE_GROUP" \
 Open the printed address on your phone and sign in. Run the same command after every change: a
 new image tag or a new setting makes a new revision; unchanged settings change nothing.
 
-## 7. Import lectures
+## 7. Add lectures
 
-Lectures are imported on your Mac into the Neon database, processed by the worker on your Mac,
-then their videos are uploaded to the share:
+Teachers upload lectures on the course page. When an upload finishes, the web app starts the
+worker job, which extracts the audio, transcribes and indexes the lecture, then exits; the
+lecture then shows as "Searchable". Pressing Generate on a review page starts it the same way.
+Nothing needs to run on your Mac.
+
+The job needs the speech model in the models share, next to the search models of step 4:
+
+```bash
+for part in refs snapshots; do
+  az storage file upload-batch --account-name "$STORAGE_ACCOUNT" --destination models \
+    --source models --pattern "huggingface/hub/models--Systran--faster-whisper-small/$part/*"
+done
+```
+
+To start the job by hand (for example for lectures uploaded before the job existed), and to
+follow it:
+
+```bash
+az containerapp job start --resource-group "$RESOURCE_GROUP" --name lecturerecall-worker
+az containerapp job execution list --resource-group "$RESOURCE_GROUP" --name lecturerecall-worker -o table
+az containerapp job logs show --resource-group "$RESOURCE_GROUP" --name lecturerecall-worker --container worker
+```
+
+### Importing from your Mac instead
+
+Lectures can still be imported on your Mac into the Neon database and processed by the worker on
+your Mac; their videos are then uploaded to the share:
 
 ```bash
 cd web

@@ -45,14 +45,21 @@ function UploadProgress({ receivedBytes, totalBytes }) {
   );
 }
 
-function UploadFinished({ courseId, lectureNumber }) {
+function UploadFinished({ courseId, lectureNumber, processingStarted }) {
   return (
     <div className={styles.panel}>
       <h2 className={styles.panelHeading}>Lecture {lectureNumber} is uploaded</h2>
-      <p className={styles.hint}>
-        It shows as &ldquo;Waiting to be processed&rdquo; until it has been transcribed and indexed,
-        then as &ldquo;Searchable&rdquo;.
-      </p>
+      {processingStarted ? (
+        <p className={styles.hint}>
+          Transcription has started, and you can close this page. A long lecture takes a while; it
+          shows as &ldquo;Searchable&rdquo; when students can search it.
+        </p>
+      ) : (
+        <p className={styles.hint}>
+          It shows as &ldquo;Waiting to be processed&rdquo; until it has been transcribed and
+          indexed, then as &ldquo;Searchable&rdquo;.
+        </p>
+      )}
       <div className={styles.actions}>
         <Link href={`/courses/${courseId}`} className={ui.button}>
           Back to the course
@@ -71,6 +78,7 @@ export default function UploadLectureForm({ courseId, suggestedNumber }) {
   const [phase, setPhase] = useState("choosing");
   const [receivedBytes, setReceivedBytes] = useState(0);
   const [uploadId, setUploadId] = useState(null);
+  const [processingStarted, setProcessingStarted] = useState(false);
   const [message, setMessage] = useState({ text: "", isError: false });
   useLeaveWarning(phase === "uploading");
 
@@ -132,6 +140,7 @@ export default function UploadLectureForm({ courseId, suggestedNumber }) {
       stopWithMessage(finished.data.error ?? "The upload could not be finished. Try again.");
       return;
     }
+    setProcessingStarted(finished.data.processingStarted === true);
     setPhase("done");
   }
 
@@ -144,7 +153,13 @@ export default function UploadLectureForm({ courseId, suggestedNumber }) {
   }
 
   if (phase === "done") {
-    return <UploadFinished courseId={courseId} lectureNumber={lectureNumber} />;
+    return (
+      <UploadFinished
+        courseId={courseId}
+        lectureNumber={lectureNumber}
+        processingStarted={processingStarted}
+      />
+    );
   }
   const uploading = phase === "uploading";
   const canUpload = file !== null && durationSeconds !== null && permissionConfirmed;

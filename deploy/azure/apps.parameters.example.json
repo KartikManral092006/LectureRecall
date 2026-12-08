@@ -16,6 +16,7 @@
     "googleClientSecret": { "value": "change-me-google-client-secret" },
     "privacyContactEmail": { "value": "" },
     "adminEmails": { "value": "" },
+    "asrModel": { "value": "small" },
     "embeddingModel": { "value": "intfloat/multilingual-e5-base" },
     "embeddingDimensions": { "value": 768 },
     "rerankerModel": { "value": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1" },

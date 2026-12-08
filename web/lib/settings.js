@@ -65,3 +65,20 @@ export function readAdminEmails(environment = process.env) {
     .map((email) => email.trim().toLowerCase())
     .filter((email) => email !== "");
 }
+
+const JOB_RESOURCE_ID_PATTERN =
+  /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.App\/jobs\/[^/]+$/;
+
+export function readWorkerJobResourceId(environment = process.env) {
+  const value = (environment.WORKER_JOB_RESOURCE_ID ?? "").trim();
+  if (!value || value.startsWith(PLACEHOLDER_PREFIX)) {
+    return null;
+  }
+  if (!JOB_RESOURCE_ID_PATTERN.test(value)) {
+    throw new Error(
+      "WORKER_JOB_RESOURCE_ID must be an Azure job id like " +
+        "/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.App/jobs/<name>.",
+    );
+  }
+  return value;
+}

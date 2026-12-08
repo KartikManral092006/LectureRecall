@@ -35,6 +35,7 @@ async function generate({
   body = { confirmTranscriptSharing: true },
 } = {}) {
   const enqueued = [];
+  const processingStarts = [];
   const response = await respondToGenerate({
     rawLectureId: "12",
     request: generateRequest(body),
@@ -45,8 +46,12 @@ async function generate({
       enqueued.push(lectureId);
       return ["generate_notes", "generate_quiz"];
     },
+    startProcessing: async () => {
+      processingStarts.push(true);
+      return { started: true };
+    },
   });
-  return { response, enqueued };
+  return { response, enqueued, processingStarts };
 }
 
 test("generate route returns 401 and queues nothing when signed out", async () => {
@@ -181,4 +186,17 @@ test("listGenerationJobs returns the newest job of each kind when a lecture has 
       lastError: "LLMUnavailableError: 429",
     },
   ]);
+});
+
+test("generate route starts processing when it queued jobs", async () => {
+  const { response, processingStarts } = await generate();
+
+  assert.equal(response.status, 202);
+  assert.equal(processingStarts.length, 1);
+});
+
+test("generate route starts no processing when the user is a student", async () => {
+  const { processingStarts } = await generate({ user: student });
+
+  assert.equal(processingStarts.length, 0);
 });

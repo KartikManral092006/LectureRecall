@@ -219,7 +219,7 @@ test("respondToFinishUpload moves the video into the lecture folder when complet
   const response = await finish(storageRoot, store);
 
   assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { lectureId: 41 });
+  assert.deepEqual(await response.json(), { lectureId: 41, processingStarted: false });
   assert.deepEqual(store.finished, ["courses/CS-OS/lecture-012/video.mp4"]);
   const finalPath = path.join(storageRoot, "courses/CS-OS/lecture-012/video.mp4");
   assert.deepEqual(await readFile(finalPath), video);
@@ -290,4 +290,25 @@ test("respondToUploadPiece deletes the piece when the upload ended while it arri
   assert.equal(response.status, 410);
   assert.deepEqual(await response.json(), { error: UPLOAD_ENDED_MESSAGE });
   assert.equal(await readFileSize(path.join(storageRoot, "uploads/upload-20.partial")), null);
+});
+
+test("respondToFinishUpload starts processing when the lecture is saved", async (t) => {
+  const storageRoot = await makeStorage(t);
+  await sendPiece(storageRoot, 0, Buffer.concat([mp4Start, Buffer.from("rest of file")]));
+  let starts = 0;
+
+  const response = await respondToFinishUpload({
+    rawUploadId: "20",
+    getCurrentUser: async () => teacher,
+    store: fakeStore(savedUpload(24)),
+    files,
+    storageRoot,
+    startProcessing: async () => {
+      starts += 1;
+      return { started: true };
+    },
+  });
+
+  assert.deepEqual(await response.json(), { lectureId: 41, processingStarted: true });
+  assert.equal(starts, 1);
 });

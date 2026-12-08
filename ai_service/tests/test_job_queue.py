@@ -5,6 +5,7 @@ from ai_service.job_queue import (
     STALE_JOB_ERROR,
     JobNoLongerOwnedError,
     claim_next_job,
+    count_jobs_still_to_do,
     enqueue_job,
     mark_job_done,
     record_failure,
@@ -244,3 +245,38 @@ def test_enqueue_job_adds_nothing_when_the_same_job_is_already_waiting(
         "SELECT count(*) FROM jobs WHERE lecture_id = %s", [lecture_id]
     ).fetchone()[0]
     assert count == 1
+
+
+def test_count_jobs_still_to_do_counts_queued_jobs_when_they_wait_for_a_retry(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    create_job(connection, lecture_id, run_after_seconds_from_now=60.0)
+
+    assert count_jobs_still_to_do(connection, ALL_KINDS) == 1
+
+
+def test_count_jobs_still_to_do_ignores_jobs_when_another_worker_is_running_them(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    create_job(connection, lecture_id)
+    claim_next_job(connection, ALL_KINDS)
+
+    assert count_jobs_still_to_do(connection, ALL_KINDS) == 0
+
+
+def test_count_jobs_still_to_do_counts_a_running_job_when_its_heartbeat_stopped(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    job_id = create_job(connection, lecture_id)
+    claim_next_job(connection, ALL_KINDS)
+    make_stale(connection, job_id)
+
+    assert count_jobs_still_to_do(connection, ALL_KINDS) == 1
+
+
+def test_count_jobs_still_to_do_ignores_jobs_when_their_kind_is_not_listed(
+    connection: psycopg.Connection, lecture_id: int
+) -> None:
+    create_job(connection, lecture_id, kind="generate_notes")
+
+    assert count_jobs_still_to_do(connection, ALL_KINDS) == 0

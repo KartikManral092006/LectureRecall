@@ -1,5 +1,6 @@
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import psycopg
@@ -92,3 +93,37 @@ def test_run_until_stopped_returns_soon_after_stop_is_requested_while_idle(
     run_until_stopped(context, idle_wait_seconds=10.0)
 
     assert time.monotonic() - started_at < 1.0
+
+
+def exiting_context(connection: psycopg.Connection, tmp_path: Path, database_url: str):
+    context = make_context(connection, tmp_path, database_url=database_url)
+    return replace(context, settings=replace(context.settings, exit_when_idle=True))
+
+
+def test_run_until_stopped_exits_after_the_last_job_when_exit_when_idle_is_set(
+    connection: psycopg.Connection, database_url: str, tmp_path: Path, lecture_id: int
+) -> None:
+    job_id = create_job(connection, lecture_id)
+    context = exiting_context(connection, tmp_path, database_url)
+    safety_stop = threading.Timer(10.0, context.stop_requested.set)
+    safety_stop.start()
+
+    run_until_stopped(context, idle_wait_seconds=0.1)
+
+    safety_stop.cancel()
+    assert not context.stop_requested.is_set()
+    assert job_row(connection, job_id)["status"] == "done"
+
+
+def test_run_until_stopped_waits_for_a_retry_when_exit_when_idle_is_set(
+    connection: psycopg.Connection, database_url: str, tmp_path: Path, lecture_id: int
+) -> None:
+    job_id = create_job(connection, lecture_id, run_after_seconds_from_now=0.5)
+    context = exiting_context(connection, tmp_path, database_url)
+    safety_stop = threading.Timer(10.0, context.stop_requested.set)
+    safety_stop.start()
+
+    run_until_stopped(context, idle_wait_seconds=0.1)
+
+    safety_stop.cancel()
+    assert job_row(connection, job_id)["status"] == "done"

@@ -80,6 +80,7 @@ export async function respondToGenerate({
   getCurrentUser,
   findLectureForMember,
   enqueueJobs,
+  startProcessing = async () => ({ started: false }),
 }) {
   const access = await checkLectureAccess(rawLectureId, { getCurrentUser, findLectureForMember });
   if (!access.allowed) {
@@ -90,6 +91,9 @@ export async function respondToGenerate({
     return refusal;
   }
   const queuedKinds = await enqueueJobs(access.lecture.id);
+  if (queuedKinds.length > 0) {
+    await startProcessing();
+  }
   return Response.json(
     { queuedKinds },
     { status: 202, headers: { "cache-control": "private, no-store" } },

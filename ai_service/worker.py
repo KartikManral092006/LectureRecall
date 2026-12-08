@@ -18,6 +18,7 @@ from ai_service.job_context import JobContext
 from ai_service.job_queue import (
     Job,
     claim_next_job,
+    count_jobs_still_to_do,
     record_failure,
     release_stale_jobs,
     requeue_after_stop,
@@ -101,13 +102,22 @@ def take_next_job(connection: psycopg.Connection, job_kinds: tuple[str, ...]) ->
     return claim_next_job(connection, job_kinds)
 
 
+def has_nothing_left_to_do(context: JobContext) -> bool:
+    if not context.settings.exit_when_idle:
+        return False
+    return count_jobs_still_to_do(context.connection, context.settings.job_kinds) == 0
+
+
 def run_until_stopped(context: JobContext, idle_wait_seconds: float = IDLE_WAIT_SECONDS) -> None:
     while not context.stop_requested.is_set():
         job = take_next_job(context.connection, context.settings.job_kinds)
-        if job is None:
+        if job is not None:
+            run_job(context, job)
+        elif has_nothing_left_to_do(context):
+            logger.info("no jobs left to do, exiting")
+            return
+        else:
             context.stop_requested.wait(idle_wait_seconds)
-            continue
-        run_job(context, job)
 
 
 def with_pinned_database_address(settings: WorkerSettings) -> WorkerSettings:
