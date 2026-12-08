@@ -7,7 +7,7 @@ How LectureRecall runs for the pilot (DECISIONS 093). Nothing here is needed for
 | web app | Azure Container Apps, public https address | the only part students reach |
 | ai_api | Azure Container Apps, internal address only | needs 2.5 GiB for the search models; only the web app can call it |
 | PostgreSQL with pgvector | Neon free plan, Singapore | free, and next to Azure's Malaysia West region |
-| lecture videos, search models | Azure Files shares, mounted read-only into the apps | the apps read them as ordinary folders |
+| lecture videos, search models | Azure Files shares; videos read and write by the web app (uploads, DECISIONS 098), models read-only by ai_api | the apps use them as ordinary folders |
 | worker | your Mac, only while importing lectures or generating notes | it never serves HTTP, so it does not need to be online |
 
 Both apps scale to zero when nobody uses them, so the subscription pays only while they run.
@@ -154,6 +154,7 @@ Fill in `deploy/azure/apps.parameters.json` (git-ignored; never commit it):
 - `googleClientId`, `googleClientSecret`: from the Google Cloud console.
 - `llmApiKey`: the Groq key, or `""` for search results only (DECISIONS 063).
 - `privacyContactEmail`: optional, shown on the privacy page.
+- `adminEmails`: comma-separated emails that may create courses in the website (yours).
 - The model names, prices and limits are the same as in `.env.example`.
 
 Then:
@@ -205,6 +206,29 @@ az storage file upload-batch --account-name "$STORAGE_ACCOUNT" --destination lec
 
 Notes and quizzes: when a teacher presses Generate on the review page, the jobs wait in Neon
 until you run the worker with `LLM_API_KEY` set in `.env`.
+
+### Lectures uploaded in the website
+
+Teachers can upload lectures on the course page instead (DECISIONS 098). Their videos land in the
+share, not on your Mac, so download them before running the worker. From `web/`, with
+`NEON_WEB_URL` read as above and the names loaded:
+
+```bash
+DATABASE_URL="$NEON_WEB_URL" npm run --silent list-missing-videos | while read -r video_path; do
+  mkdir -p "../storage/$(dirname "$video_path")"
+  az storage file download --account-name "$STORAGE_ACCOUNT" --share-name lectures \
+    --path "$video_path" --dest "../storage/$video_path" --only-show-errors
+done
+```
+
+Then run the worker as above. It needs only the video; the audio and transcripts stay on your
+Mac.
+
+### Updating from read-only video storage
+
+Deployments made before DECISIONS 098 mounted the video share read-only. Run step 2's
+`foundation.bicep` command again (it changes only the share's access mode), add `adminEmails` to
+`apps.parameters.json`, then run step 6 again with the new image.
 
 ## Checking it
 

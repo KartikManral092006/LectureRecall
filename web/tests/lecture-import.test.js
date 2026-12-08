@@ -129,7 +129,7 @@ test("importLecture saves the lecture and an extract_audio job in one transactio
   const transaction = database.statements.slice(-4);
   assert.deepEqual(transaction, [
     "BEGIN",
-    "INSERT INTO lectures (course_id, number, title, video_path, duration_seconds)",
+    "INSERT INTO lectures (course_id, number, title, video_path, duration_seconds, uploaded_by)",
     "INSERT INTO jobs (kind, lecture_id) VALUES ('extract_audio', $1)",
     "COMMIT",
   ]);

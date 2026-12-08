@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  readAdminEmails,
   readAiApiSettings,
   readAuthSettings,
   readDatabaseUrl,
@@ -86,4 +87,15 @@ test("readPrivacyContactEmail returns the address when it is set and null when i
   );
   assert.equal(readPrivacyContactEmail({}), null);
   assert.equal(readPrivacyContactEmail({ PRIVACY_CONTACT_EMAIL: "change-me" }), null);
+});
+
+test("readAdminEmails returns lowercase emails when several are listed", () => {
+  const environment = { ADMIN_EMAILS: " Owner@Example.com, second@example.com ,," };
+
+  assert.deepEqual(readAdminEmails(environment), ["owner@example.com", "second@example.com"]);
+});
+
+test("readAdminEmails returns no one when the setting is missing or a placeholder", () => {
+  assert.deepEqual(readAdminEmails({}), []);
+  assert.deepEqual(readAdminEmails({ ADMIN_EMAILS: "change-me" }), []);
 });

@@ -54,3 +54,14 @@ export function readPrivacyContactEmail(environment = process.env) {
   }
   return value;
 }
+
+export function readAdminEmails(environment = process.env) {
+  const value = (environment.ADMIN_EMAILS ?? "").trim();
+  if (!value || value.startsWith(PLACEHOLDER_PREFIX)) {
+    return [];
+  }
+  return value
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email !== "");
+}

@@ -17,6 +17,7 @@ param googleClientId string
 @secure()
 param googleClientSecret string
 param privacyContactEmail string = ''
+param adminEmails string = ''
 
 param embeddingModel string
 param embeddingDimensions int
@@ -304,6 +305,10 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
               value: privacyContactEmail
             }
             {
+              name: 'ADMIN_EMAILS'
+              value: adminEmails
+            }
+            {
               name: 'HOSTNAME'
               value: '0.0.0.0'
             }
@@ -329,6 +334,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'lectures'
           storageType: 'AzureFile'
           storageName: 'lectures'
+          mountOptions: 'uid=1000,gid=1000'
         }
       ]
     }

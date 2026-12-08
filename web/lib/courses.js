@@ -114,15 +114,60 @@ async function saveMembership(database, courseId, userId, role) {
   );
 }
 
-export async function addCourseMember(database, { courseCode, email, role }) {
-  const code = normalizeCourseCode(courseCode);
+export async function addMemberToCourse(database, courseId, { email, role }) {
   const normalizedEmail = normalizeEmail(email);
   const normalizedRole = normalizeRole(role);
+  const user = await findOrCreateUserByEmail(database, normalizedEmail);
+  await saveMembership(database, courseId, user.id, normalizedRole);
+  return { userId: user.id, email: user.email, role: normalizedRole, userCreated: user.created };
+}
+
+export async function addCourseMember(database, { courseCode, email, role }) {
+  const code = normalizeCourseCode(courseCode);
   const course = await findCourseByCode(database, code);
   if (!course) {
     throw new Error(`No course with code ${code}. Create it first with npm run create-course.`);
   }
-  const user = await findOrCreateUserByEmail(database, normalizedEmail);
-  await saveMembership(database, course.id, user.id, normalizedRole);
-  return { course, email: user.email, role: normalizedRole, userCreated: user.created };
+  const member = await addMemberToCourse(database, course.id, { email, role });
+  return { course, email: member.email, role: member.role, userCreated: member.userCreated };
+}
+
+export async function listCourseMembers(database, courseId) {
+  const result = await database.query(
+    `SELECT users.id, users.name, users.email, course_members.role,
+            EXISTS (SELECT 1 FROM accounts WHERE accounts.user_id = users.id) AS has_signed_in
+       FROM course_members
+       JOIN users ON users.id = course_members.user_id
+      WHERE course_members.course_id = $1
+      ORDER BY course_members.role DESC, users.email`,
+    [courseId],
+  );
+  return result.rows.map((row) => ({
+    userId: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    hasSignedIn: row.has_signed_in,
+  }));
+}
+
+export async function removeCourseMember(database, courseId, userId) {
+  const result = await database.query(
+    "DELETE FROM course_members WHERE course_id = $1 AND user_id = $2",
+    [courseId, userId],
+  );
+  return result.rowCount > 0;
+}
+
+export async function createCourseWithTeacher(database, { code, title, teacherEmail }) {
+  await database.query("BEGIN");
+  try {
+    const course = await createCourse(database, { code, title });
+    await addMemberToCourse(database, course.id, { email: teacherEmail, role: "teacher" });
+    await database.query("COMMIT");
+    return course;
+  } catch (error) {
+    await database.query("ROLLBACK");
+    throw error;
+  }
 }

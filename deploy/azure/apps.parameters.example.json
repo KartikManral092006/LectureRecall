@@ -15,6 +15,7 @@
     "googleClientId": { "value": "change-me.apps.googleusercontent.com" },
     "googleClientSecret": { "value": "change-me-google-client-secret" },
     "privacyContactEmail": { "value": "" },
+    "adminEmails": { "value": "" },
     "embeddingModel": { "value": "intfloat/multilingual-e5-base" },
     "embeddingDimensions": { "value": 768 },
     "rerankerModel": { "value": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1" },

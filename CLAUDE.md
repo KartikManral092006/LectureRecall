@@ -77,7 +77,7 @@ npm run build
 browser ──> web (Next.js, host port 3000)
               │  signs users in, checks course membership on every page and route
               ├──> postgres + pgvector (127.0.0.1:5442)
-              ├──> storage/ (videos, audio; read-only use)
+              ├──> storage/ (videos and audio; writes only uploaded videos)
               └──> ai_api (FastAPI, 127.0.0.1:8010) with Authorization: Bearer INTERNAL_API_TOKEN
                      │  search, answers
                      └──> postgres, storage/, models/
@@ -146,7 +146,8 @@ lecturerecall/
 │   ├── components/landing/     the home page: 3D hero, product tour, pipeline (DECISIONS 097)
 │   ├── app/privacy/            the public privacy page (DECISIONS 089)
 │   ├── lib/                    server-side modules (database, auth, access, migrations,
-│   │                           study-review-updates/-store, user-deletion), and
+│   │                           study-review-updates/-store, user-deletion, course-management,
+│   │                           lecture-uploads and their responses: DECISIONS 098), and
 │   │                           timeline-bars (the 3D hero's bar positions, pure functions)
 │   ├── scripts/                command-line scripts run with npm run (delete-user: 089)
 │   ├── tests/                  node --test files: *.test.js
@@ -248,7 +249,8 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 `AI_API_URL`, `INTERNAL_API_TOKEN` (must equal the root one), `EMBEDDING_DIMENSIONS` (must
 equal the root one), `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` (at least 32 characters),
 `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, and the optional `PRIVACY_CONTACT_EMAIL`
-shown on the privacy page (DECISIONS 089). Settings are validated when first used
+shown on the privacy page (DECISIONS 089), and the optional `ADMIN_EMAILS` (comma separated) of
+people who may create courses in the website (DECISIONS 098). Settings are validated when first used
 (`ai_service/settings.py`, `web/lib/settings.js`). A missing value, or a placeholder value
 starting with `change-me`, stops with a message naming the variable. Web settings are read at
 request time, never at build time, so `npm run build` works without secrets.
@@ -260,7 +262,7 @@ DECISIONS 011), so they reach JavaScript as numbers. All timestamps are `timesta
 in UTC, defaulting to `now()`. Seconds are `double precision`; money is `numeric`, which reaches
 JavaScript as a string. Every foreign key has an index. Status and role columns use CHECK
 constraints with the values listed. Migrations 002 to 007 create every table below; 008 adds
-`answers.status_reason`.
+`answers.status_reason`; 009 adds `lecture_uploads` and `lectures.uploaded_by` (DECISIONS 098).
 
 | table                 | columns and rules                                                    |
 |-----------------------|----------------------------------------------------------------------|
@@ -268,7 +270,8 @@ constraints with the values listed. Migrations 002 to 007 create every table bel
 | `sessions`, `accounts`, `verifications` | Better Auth's tables, column names mapped to snake_case in `web/lib/auth.js`. A session row is a signed-in browser; an account row links a user to their Google identity. |
 | `courses`             | id, code (unique), title, index_version (int, default 0, bumped whenever the course's chunks change), created_at |
 | `course_members`      | course_id, user_id, role (`student`, `teacher`), created_at; primary key (course_id, user_id) |
-| `lectures`            | id, course_id, number (> 0), title, video_path and audio_path (relative to STORAGE_ROOT), duration_seconds (> 0), status (`imported`, `audio_extracted`, `transcribed`, `indexed`, `failed`), asr_model, created_at; unique (course_id, number) |
+| `lectures`            | id, course_id, number (> 0), title, video_path and audio_path (relative to STORAGE_ROOT), duration_seconds (> 0), status (`imported`, `audio_extracted`, `transcribed`, `indexed`, `failed`), asr_model, uploaded_by (set null on delete; null for command-line imports), created_at; unique (course_id, number) |
+| `lecture_uploads`     | id, course_id, user_id, lecture_number, title, file_extension (`.mp4`, `.webm`), size_bytes (bigint, reaches JavaScript as a string), duration_seconds, created_at; unique (course_id, lecture_number). An unfinished browser upload; deleted when it becomes a lecture |
 | `jobs`                | id, kind (`extract_audio`, `transcribe`, `chunk_and_embed`, `generate_notes`, `generate_quiz`), lecture_id, status (`queued`, `running`, `done`, `failed`), attempts, max_attempts (default 3), run_after, started_at, finished_at, last_error, progress (jsonb, the resume point), created_at, updated_at; at most one queued or running job per (lecture_id, kind) |
 | `transcript_segments` | id, lecture_id, asr_model, segment_index, start_seconds, end_seconds (>= start), text, romanized_text (filled in Phase 2B), created_at; unique (lecture_id, asr_model, segment_index) |
 | `chunks`              | id, lecture_id, chunk_config (for example `45s_overlap5s`), chunk_index, start_seconds, end_seconds, text, romanized_text, created_at; unique (lecture_id, chunk_config, chunk_index) |
@@ -290,7 +293,14 @@ retrieval_config), so a cached answer stops being used as soon as the course's i
   `sessions` table; the browser holds only a signed, httpOnly, SameSite=Lax cookie
   `lecturerecall.session_token` (Secure when served over https).
 - Anyone with a Google account can sign in, but sees only courses they are a member of.
-  Members are added by email with `npm run add-member`, before or after their first sign-in.
+  Members are added by email, before or after their first sign-in: by a teacher of the course on
+  its People page, or with `npm run add-member`.
+- Course management (DECISIONS 098): emails in `ADMIN_EMAILS` may create courses
+  (`/courses/new`, `POST /api/courses`, `isSiteAdmin`). Teachers of a course manage its members
+  (`/courses/[courseId]/people`, `/api/courses/[courseId]/members`) and upload lectures
+  (`/courses/[courseId]/lectures/new`, `/api/courses/[courseId]/uploads`, `/api/uploads/...`),
+  checked with `canManageCourse`; an upload is found only through a teacher membership of its
+  course. A teacher cannot change or remove their own membership.
 - `getCurrentUser()` (`web/lib/current-user.js`) is the only way code learns who is signed in.
   It returns `{ id, name, email, imageUrl }` with a numeric id, or null.
 - Access rules are plain functions in `web/lib/access.js` (`canViewCourse`,
@@ -423,6 +433,7 @@ cd web && npm run migrate
 cd web && npm run create-course -- --code CS-OS-2026 --title "Operating Systems"
 cd web && npm run add-member -- --course CS-OS-2026 --email student@example.com --role student
 cd web && npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4
+cd web && npm run list-missing-videos      (videos uploaded in the website that are not in storage/ yet)
 cd web && npm run dev
 docker compose run --rm ai_worker python -m ai_service.import_transcript /app/storage/transcripts/CS-OS-2026-lecture-001.json
 python -m ai_service.romanize_segments

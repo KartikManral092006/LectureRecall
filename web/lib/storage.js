@@ -1,5 +1,5 @@
 import { constants as fileSystemConstants } from "node:fs";
-import { copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, open, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 export function resolveStoragePath(storageRoot, relativePath) {
@@ -37,4 +37,25 @@ export async function copyIntoStorage(sourcePath, destinationPath) {
 
 export async function removeStoredFile(absolutePath) {
   await rm(absolutePath, { force: true });
+}
+
+export async function appendToFile(absolutePath, bytes) {
+  await mkdir(path.dirname(absolutePath), { recursive: true });
+  await appendFile(absolutePath, bytes);
+}
+
+export async function moveWithinStorage(sourcePath, destinationPath) {
+  await mkdir(path.dirname(destinationPath), { recursive: true });
+  await rename(sourcePath, destinationPath);
+}
+
+export async function readFirstBytes(absolutePath, byteCount) {
+  const file = await open(absolutePath, "r");
+  try {
+    const buffer = Buffer.alloc(byteCount);
+    const { bytesRead } = await file.read(buffer, 0, byteCount, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
 }

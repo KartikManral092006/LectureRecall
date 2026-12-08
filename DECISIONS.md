@@ -2003,3 +2003,55 @@ hero, applied to the whole app.
   chosen); keeping 096's flat point cloud (lighter, less recognisable as audio).
 - **Trade-off:** a longer home page with two pinned sections, which some visitors scroll past
   quickly, and more animation code to explain and maintain than 096.
+
+## 098: Courses, members and lecture uploads in the web interface
+
+**Phase 8.** Changes 093's read-only lecture share. The owner asked that creating courses,
+adding people and adding lectures work in the website, so that teachers do not need terminal
+commands. They chose an `ADMIN_EMAILS` setting for who may create courses (over an admin column
+in the database, or no course creation in the website), teachers managing their own course's
+members, and uploads in the browser with processing still on the owner's Mac (over running the
+worker on Azure as well).
+
+- **Who can do what.** Emails listed in `ADMIN_EMAILS` (web setting, comma separated) see
+  "Create a course" and may create a course with its first teacher (`POST /api/courses`). A
+  teacher of a course may add people by email as student or teacher, remove people, and upload
+  lectures (`/courses/[courseId]/people`, `/courses/[courseId]/lectures/new`). Students get 403
+  on every one of these pages and routes. A teacher cannot change or remove their own
+  membership, so every course keeps at least one teacher. The command-line scripts still work and
+  share the same functions (`addMemberToCourse`).
+- **Uploads in 8 MB pieces.** The browser first asks to start an upload (number, title, file
+  name, size, duration, and a ticked box saying the lecturer agreed), then sends the file in
+  pieces of 8 MiB with `PUT /api/uploads/[uploadId]?offset=N`, then asks to finish. Azure
+  Container Apps' ingress ends a request after 240 seconds by default, which a whole lecture
+  would exceed on a slow connection; each piece is far below that. A piece is accepted only if it
+  starts exactly where the stored file ends, so a repeated piece is never written twice. Choosing
+  the same file again (same number, size and type) continues an interrupted upload from the bytes
+  already stored. Unfinished uploads are rows in the new `lecture_uploads` table (migration 009)
+  and files under `uploads/` in storage; finishing moves the file into the lecture folder,
+  creates the lecture and its `extract_audio` job and deletes the row, in one transaction.
+- **Duration from the browser, not ffprobe.** The web image has no ffmpeg. The browser reads the
+  video's duration from its metadata before uploading; if it cannot, it refuses the file, which
+  also means students' browsers could not play it. The server checks the first bytes look like an
+  MP4 or WebM file. The worker's ffmpeg still checks the audio when it extracts it, and the
+  lecture shows as failed if it cannot.
+- **Who uploaded.** `lectures.uploaded_by` records the teacher who started the upload and
+  confirmed the lecturer's agreement (null for command-line imports). The owner still records each
+  lecturer's permission in docs/permissions.md.
+- **Writable video share.** The web app now mounts the lecture share read and write, with
+  `uid=1000,gid=1000` so the container's `node` user owns the files. ai_api does not mount it.
+- **Processing stays on the Mac.** Uploaded lectures show "Waiting to be processed" until the
+  owner downloads the new videos (`npm run list-missing-videos` lists them) and runs the worker,
+  as in 093. Students can watch an uploaded lecture straight away.
+- **Transactions on one connection.** Route handlers that need a transaction take one connection
+  from the pool (`withDatabaseConnection`), because `BEGIN` and `COMMIT` sent to the pool could
+  run on different connections.
+- **Alternatives:** an admin column (manageable in the interface later, but more code and one
+  more permission); uploading straight to Azure Blob Storage with a signed address (no size or
+  time limits through the web app, but a second storage service and a different video route);
+  ffprobe in the web image (exact checks, a larger image); the worker on Azure (no step for the
+  owner, but paid compute while transcribing on a CPU).
+- **Trade-off:** the web app can now write to the lecture share, so a bug in an upload route
+  could overwrite a video; paths are built only from the course code and the lecture number, both
+  validated, and `resolveStoragePath` refuses anything outside storage. Lectures still wait for
+  the owner to run the worker.

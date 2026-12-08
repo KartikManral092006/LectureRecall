@@ -75,7 +75,9 @@ video you may share, saved as `samples/sample-lecture.mp4` (record the permissio
    npm run dev
    ```
 
-   Use your Google account's email in `add-member`.
+   Use your Google account's email in `add-member`. To do the same from the website instead,
+   put that email in `ADMIN_EMAILS` in `web/.env.local`: "My courses" then offers "Create a
+   course", and a course's teachers can add people and upload lectures on its page.
 
 4. Open http://localhost:3000 and sign in with that Google account. The worker extracts the
    audio, transcribes it and indexes it (`docker compose logs -f ai_worker` shows each step);

@@ -10,9 +10,28 @@ set -a; . ./.env; set +a
 export HF_HOME=models/huggingface
 ```
 
+## Courses, people and lectures in the website
+
+Put your own email in `ADMIN_EMAILS` in `web/.env.local` (comma separated for several people).
+Signed in with that email, "My courses" shows "Create a course": enter the code, the title and
+the first teacher's email (yours, or the lecturer's).
+
+Teachers of a course see two buttons on the course page (DECISIONS 098):
+
+- **People:** add someone by email as a student or a teacher, or remove them. People can be added
+  before they first sign in. A teacher cannot change or remove themselves.
+- **Upload a lecture:** choose an .mp4 or .webm file of at most 4 GB, the lecture number and
+  title, and tick that the lecturer agreed. Keep the page open until it says the lecture is
+  uploaded. If the connection drops, choose the same file again to continue where it stopped.
+  Record the lecturer's agreement in [permissions.md](permissions.md) as well.
+
+Uploaded lectures can be watched right away and show "Waiting to be processed" until the worker
+has run (below).
+
 ## Importing lectures
 
-Import a lecture (only recordings listed in [permissions.md](permissions.md)):
+Import a lecture from the terminal instead (only recordings listed in
+[permissions.md](permissions.md)):
 
 ```bash
 npm run import-lecture -- --course CS-OS-2026 --number 1 --title "Processes" --file ~/Videos/os-01.mp4

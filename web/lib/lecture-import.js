@@ -44,19 +44,31 @@ async function ensureLectureNumberIsFree(database, course, lectureNumber) {
   }
 }
 
+export async function insertLectureWithAudioJob(database, lecture) {
+  const inserted = await database.query(
+    `INSERT INTO lectures (course_id, number, title, video_path, duration_seconds, uploaded_by)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id`,
+    [
+      lecture.courseId,
+      lecture.number,
+      lecture.title,
+      lecture.videoPath,
+      lecture.durationSeconds,
+      lecture.uploadedBy ?? null,
+    ],
+  );
+  const lectureId = inserted.rows[0].id;
+  await database.query("INSERT INTO jobs (kind, lecture_id) VALUES ('extract_audio', $1)", [
+    lectureId,
+  ]);
+  return lectureId;
+}
+
 async function saveLectureWithAudioJob(database, lecture) {
   await database.query("BEGIN");
   try {
-    const inserted = await database.query(
-      `INSERT INTO lectures (course_id, number, title, video_path, duration_seconds)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id`,
-      [lecture.courseId, lecture.number, lecture.title, lecture.videoPath, lecture.durationSeconds],
-    );
-    const lectureId = inserted.rows[0].id;
-    await database.query("INSERT INTO jobs (kind, lecture_id) VALUES ('extract_audio', $1)", [
-      lectureId,
-    ]);
+    const lectureId = await insertLectureWithAudioJob(database, lecture);
     await database.query("COMMIT");
     return lectureId;
   } catch (error) {

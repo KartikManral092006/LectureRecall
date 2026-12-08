@@ -4,7 +4,7 @@ const LECTURE_NUMBER_PATTERN = /^[1-9]\d{0,4}$/;
 const START_SECONDS_PATTERN = /^\d{1,6}(\.\d{1,3})?$/;
 const VIDEO_CONTENT_TYPES = { ".mp4": "video/mp4", ".webm": "video/webm" };
 const STATUS_LABELS = {
-  imported: "Imported",
+  imported: "Waiting to be processed",
   audio_extracted: "Audio extracted",
   transcribed: "Transcribed",
   indexed: "Searchable",
@@ -79,6 +79,14 @@ export function lectureQuizPath(lectureId) {
 
 export function lectureReviewPath(lectureId) {
   return `/lectures/${lectureId}/review`;
+}
+
+export function courseMembersPath(courseId) {
+  return `/courses/${courseId}/people`;
+}
+
+export function courseUploadPath(courseId) {
+  return `/courses/${courseId}/lectures/new`;
 }
 
 export function lectureVideoUrl(lectureId) {

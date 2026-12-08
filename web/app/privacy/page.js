@@ -18,6 +18,7 @@ function WhatIsStored() {
           browser&apos;s name. A sign-in lasts 7 days and is extended while you keep using it.
         </li>
         <li>Which courses you belong to, and whether you are a student or a teacher.</li>
+        <li>For teachers: which lectures you uploaded.</li>
         <li>
           Each question you ask, the answer, the lecture moments it cited, when you asked, how long
           the answer took and what it cost. Questions are linked to your account so the daily

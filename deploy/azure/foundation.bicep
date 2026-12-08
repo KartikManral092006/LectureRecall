@@ -72,7 +72,7 @@ resource lectureStorage 'Microsoft.App/managedEnvironments/storages@2026-07-01' 
       accountName: storageAccount.name
       accountKey: storageAccount.listKeys().keys[0].value
       shareName: lectureShare.name
-      accessMode: 'ReadOnly'
+      accessMode: 'ReadWrite'
     }
   }
 }

@@ -14,7 +14,8 @@
     "create-course": "node --env-file-if-exists=.env.local scripts/create-course.js",
     "add-member": "node --env-file-if-exists=.env.local scripts/add-member.js",
     "delete-user": "node --env-file-if-exists=.env.local scripts/delete-user.js",
-    "import-lecture": "node --env-file-if-exists=.env.local scripts/import-lecture.js"
+    "import-lecture": "node --env-file-if-exists=.env.local scripts/import-lecture.js",
+    "list-missing-videos": "node --env-file-if-exists=.env.local scripts/list-missing-videos.js"
   },
   "dependencies": {
     "better-auth": "^1.7.29",

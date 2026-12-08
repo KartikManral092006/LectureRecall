@@ -82,7 +82,7 @@ test("lectureVideoPath puts each lecture in its own zero-padded folder when give
 });
 
 test("lectureStatusLabel gives readable text when given each status", () => {
-  assert.equal(lectureStatusLabel("imported"), "Imported");
+  assert.equal(lectureStatusLabel("imported"), "Waiting to be processed");
   assert.equal(lectureStatusLabel("audio_extracted"), "Audio extracted");
   assert.equal(lectureStatusLabel("indexed"), "Searchable");
   assert.equal(lectureStatusLabel("failed"), "Failed");

@@ -794,8 +794,9 @@ The pilot runs the same code in other places (DECISIONS 093, [deployment.md](dep
 ```
 phone browser --https--> web app (Container Apps, scales to zero)
                            ├──> Neon PostgreSQL (sslmode=verify-full)
-                           ├──> /app/storage = Azure Files share "lectures", read-only
+                           ├──> /app/storage = Azure Files share "lectures", read and write
                            │      video route streams courses/<code>/lecture-NNN/video.mp4
+                           │      uploads write uploads/upload-<id>.partial (DECISIONS 098)
                            └──> ai_api's internal https address, with the token
                                   (Container Apps, internal ingress, scales to zero)
                                   ├──> Neon PostgreSQL
@@ -805,7 +806,44 @@ owner's Mac
   npm run import-lecture (DATABASE_URL = Neon) -> storage/ on the Mac + lecture row and job in Neon
   python -m ai_service.worker (DATABASE_URL = Neon) -> audio, transcript, chunks, embeddings
   az storage file upload-batch -> video.mp4 files to the "lectures" share
+  npm run list-missing-videos + az storage file download -> videos teachers uploaded, to storage/
 ```
 
 The first request after an idle spell starts the web app and, for a search or a question, ai_api,
 which loads both models before it accepts requests.
+
+### Courses, people and uploads in the website
+
+DECISIONS 098. The same rows as the command-line scripts, written by route handlers:
+
+```
+POST /api/courses {code, title, teacherEmail}          (signed-in email in ADMIN_EMAILS)
+  -> one transaction: INSERT INTO courses; find or create the teacher's users row;
+     INSERT INTO course_members (role 'teacher')        -> 201 {courseId}
+
+POST /api/courses/7/members {email, role}              (teacher of course 7)
+  -> own email -> 409; else find or create users row, upsert course_members -> 201
+DELETE /api/courses/7/members/4                        (teacher of course 7, not themselves)
+  -> DELETE FROM course_members                         -> 204, or 404 if not a member
+
+Upload page (teacher of course 7), browser:
+  <video> reads the file's duration; unreadable -> refused before anything is sent
+  POST /api/courses/7/uploads {lectureNumber, title, fileName, sizeBytes, durationSeconds,
+                               confirmPermission: true}
+    -> lecture number taken -> 409
+    -> same number, size and type already started -> resume: {uploadId, receivedBytes}
+    -> otherwise INSERT INTO lecture_uploads (an older different file is deleted)
+  repeat until all bytes are sent:
+    PUT /api/uploads/20?offset=<receivedBytes>  body: up to 8 MiB of the file
+      -> offset must equal the size of storage/uploads/upload-20.partial, else 409 with the size
+      -> append the piece                               -> {receivedBytes}
+  POST /api/uploads/20/finish
+    -> size must equal size_bytes; first bytes must look like MP4 or WebM
+    -> one transaction: INSERT INTO lectures (... uploaded_by) and the extract_audio job,
+       DELETE the lecture_uploads row, rename the file to
+       courses/CS-OS-2026/lecture-012/video.mp4         -> 201 {lectureId}
+```
+
+The lecture shows "Waiting to be processed" and can be watched. On the Mac,
+`npm run list-missing-videos` prints the videos of waiting lectures that are not in `storage/`;
+after they are downloaded, the worker processes them as in Phase 2A.

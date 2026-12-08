@@ -17,6 +17,14 @@ export function canReviewNotesAndQuizzes(membership) {
   return membership !== null && membership.role === "teacher";
 }
 
+export function canManageCourse(membership) {
+  return membership !== null && membership.role === "teacher";
+}
+
+export function isSiteAdmin(user, adminEmails) {
+  return user !== null && adminEmails.includes(user.email.toLowerCase());
+}
+
 export function parseDatabaseId(rawId) {
   if (typeof rawId !== "string" || !/^[1-9]\d{0,9}$/.test(rawId)) {
     return null;
