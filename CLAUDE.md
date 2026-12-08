@@ -81,7 +81,7 @@ browser ──> web (Next.js, host port 3000)
               └──> ai_api (FastAPI, 127.0.0.1:8010) with Authorization: Bearer INTERNAL_API_TOKEN
                      │  search, answers
                      └──> postgres, storage/, models/
-ai_worker (Python; on Azure a job the web app starts, DECISIONS 101) ──> jobs table in postgres: extract audio, transcribe, chunk and embed,
+ai_worker (Python; on Azure a job started by a queue message, DECISIONS 101, 102) ──> jobs table in postgres: extract audio, transcribe, chunk and embed,
                        generate notes and quizzes
 GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transcript ──> postgres
 ```
@@ -93,9 +93,10 @@ GPU notebooks (Colab/Kaggle) ──> transcript JSON files ──> import-transc
   In deployment it must sit on a private network with no public address (on Azure: internal
   ingress in the Container Apps environment, DECISIONS 093).
 - The worker never serves HTTP. It only takes jobs from the jobs table. On Azure it runs as the
-  Container Apps job `lecturerecall-worker` with `WORKER_EXIT_WHEN_IDLE=true`; the web app starts
-  it after an upload or a Generate (`web/lib/processing-job.js`, its managed identity, a custom
-  role that may only read and start the job).
+  Container Apps job `lecturerecall-worker` with `WORKER_EXIT_WHEN_IDLE=true`. After an upload or
+  a Generate the web app adds a message to the storage queue `lecture-processing`
+  (`web/lib/processing-queue.js`); the job's queue trigger starts it, and the worker empties the
+  queue before it exits (`ai_service/processing_queue.py`, DECISIONS 102).
 
 ## Stack
 
@@ -241,6 +242,7 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027, 079) |
 | `DATABASE_DNS_SERVER`        | worker             | optional DNS server IP for the database host (DECISIONS 099) |
 | `WORKER_EXIT_WHEN_IDLE`      | worker             | `true`: exit when no job of its kinds is queued (DECISIONS 101) |
+| `PROCESSING_QUEUE_URL`       | worker, web (Azure) | optional queue messages address with a SAS token; web adds, worker clears (DECISIONS 102) |
 | `EMBEDDING_MODEL`            | api, worker        | sentence-transformers model (Phase 3A)      |
 | `RERANKER_MODEL`             | api                | cross-encoder model (Phase 3A)              |
 | `LLM_API_KEY`, `LLM_MODEL`   | api, worker, training, eval | optional key (none: answers are search results only, DECISIONS 063; the worker skips notes and quizzes, 079) and model |

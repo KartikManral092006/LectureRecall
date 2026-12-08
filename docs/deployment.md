@@ -173,10 +173,12 @@ new image tag or a new setting makes a new revision; unchanged settings change n
 
 ## 7. Add lectures
 
-Teachers upload lectures on the course page. When an upload finishes, the web app starts the
-worker job, which extracts the audio, transcribes and indexes the lecture, then exits; the
-lecture then shows as "Searchable". Pressing Generate on a review page starts it the same way.
-Nothing needs to run on your Mac.
+Teachers upload lectures on the course page. When an upload finishes, the web app adds a message
+to the storage queue `lecture-processing`. The queue is checked every 30 seconds and then starts
+the worker job, which extracts the audio, transcribes and indexes the lecture, empties the queue and exits;
+the lecture then shows as "Searchable". Pressing Generate on a review page starts it the same
+way. Nothing needs to run on your Mac. The deploy creates the queue and the two queue tokens; it
+needs no identity or role (DECISIONS 102).
 
 The job needs the speech model in the models share, next to the search models of step 4:
 
@@ -187,8 +189,8 @@ for part in refs snapshots; do
 done
 ```
 
-To start the job by hand (for example for lectures uploaded before the job existed), and to
-follow it:
+To start the job by hand (for example for lectures imported from your Mac, or after a failed
+run), and to follow it:
 
 ```bash
 az containerapp job start --resource-group "$RESOURCE_GROUP" --name lecturerecall-worker

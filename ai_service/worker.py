@@ -24,6 +24,7 @@ from ai_service.job_queue import (
     requeue_after_stop,
 )
 from ai_service.llm import llm_client_for
+from ai_service.processing_queue import processing_queue_clearer
 from ai_service.programs import run_program
 from ai_service.search_models import load_embedding_model
 from ai_service.settings import WorkerSettings, load_worker_settings
@@ -105,6 +106,7 @@ def take_next_job(connection: psycopg.Connection, job_kinds: tuple[str, ...]) ->
 def has_nothing_left_to_do(context: JobContext) -> bool:
     if not context.settings.exit_when_idle:
         return False
+    context.clear_processing_queue()
     return count_jobs_still_to_do(context.connection, context.settings.job_kinds) == 0
 
 
@@ -151,6 +153,7 @@ def main() -> None:
             load_embedding_model=load_cached_embedding_model,
             run_program=run_program,
             llm=llm_client_for(settings.llm),
+            clear_processing_queue=processing_queue_clearer(settings.processing_queue_url),
         )
         run_until_stopped(context)
     logger.info("worker stopped")

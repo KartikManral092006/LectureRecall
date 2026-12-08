@@ -66,18 +66,27 @@ export function readAdminEmails(environment = process.env) {
     .filter((email) => email !== "");
 }
 
-const JOB_RESOURCE_ID_PATTERN =
-  /^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.App\/jobs\/[^/]+$/;
+function isQueueMessagesAddress(value) {
+  let address;
+  try {
+    address = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    address.protocol === "https:" && address.pathname.endsWith("/messages") && address.search !== ""
+  );
+}
 
-export function readWorkerJobResourceId(environment = process.env) {
-  const value = (environment.WORKER_JOB_RESOURCE_ID ?? "").trim();
+export function readProcessingQueueUrl(environment = process.env) {
+  const value = (environment.PROCESSING_QUEUE_URL ?? "").trim();
   if (!value || value.startsWith(PLACEHOLDER_PREFIX)) {
     return null;
   }
-  if (!JOB_RESOURCE_ID_PATTERN.test(value)) {
+  if (!isQueueMessagesAddress(value)) {
     throw new Error(
-      "WORKER_JOB_RESOURCE_ID must be an Azure job id like " +
-        "/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.App/jobs/<name>.",
+      "PROCESSING_QUEUE_URL must be a queue messages address with a SAS token, like " +
+        "https://<account>.queue.core.windows.net/<queue>/messages?sv=...",
     );
   }
   return value;

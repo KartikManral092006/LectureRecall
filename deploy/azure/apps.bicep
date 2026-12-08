@@ -4,6 +4,9 @@ param webAppName string = 'lecturerecall'
 param aiAppName string = 'lecturerecall-ai'
 param workerJobName string = 'lecturerecall-worker'
 param registryName string
+param storageAccountName string
+param processingQueueName string = 'lecture-processing'
+param queueTokenExpiry string = dateTimeAdd(utcNow('u'), 'P1Y')
 param imageTag string
 
 @secure()
@@ -44,6 +47,40 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
   name: registryName
 }
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
+  name: storageAccountName
+}
+
+resource queueService 'Microsoft.Storage/storageAccounts/queueServices@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource processingQueue 'Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01' = {
+  parent: queueService
+  name: processingQueueName
+}
+
+var processingMessagesUrl = 'https://${storageAccount.name}.queue.${az.environment().suffixes.storage}/${processingQueue.name}/messages'
+
+var queueAddToken = storageAccount.listAccountSas('2023-05-01', {
+  signedServices: 'q'
+  signedResourceTypes: 'o'
+  signedPermission: 'a'
+  signedProtocol: 'https'
+  signedExpiry: queueTokenExpiry
+}).accountSasToken
+
+var queueClearToken = storageAccount.listAccountSas('2023-05-01', {
+  signedServices: 'q'
+  signedResourceTypes: 'o'
+  signedPermission: 'd'
+  signedProtocol: 'https'
+  signedExpiry: queueTokenExpiry
+}).accountSasToken
+
+var queueConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${az.environment().suffixes.storage}'
 
 var registryLogin = [
   {
@@ -230,12 +267,34 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = {
     environmentId: environment.id
     workloadProfileName: 'Consumption'
     configuration: {
-      triggerType: 'Manual'
+      triggerType: 'Event'
       replicaTimeout: 10800
       replicaRetryLimit: 1
-      manualTriggerConfig: {
+      eventTriggerConfig: {
         parallelism: 1
         replicaCompletionCount: 1
+        scale: {
+          minExecutions: 0
+          maxExecutions: 1
+          pollingInterval: 30
+          rules: [
+            {
+              name: 'lecture-processing-queue'
+              type: 'azure-queue'
+              metadata: {
+                accountName: storageAccount.name
+                queueName: processingQueue.name
+                queueLength: '1'
+              }
+              auth: [
+                {
+                  secretRef: 'queue-connection'
+                  triggerParameter: 'connection'
+                }
+              ]
+            }
+          ]
+        }
       }
       registries: registryLogin
       secrets: concat(
@@ -244,6 +303,14 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = {
           {
             name: 'database-url'
             value: aiDatabaseUrl
+          }
+          {
+            name: 'queue-connection'
+            value: queueConnectionString
+          }
+          {
+            name: 'processing-queue-url'
+            value: '${processingMessagesUrl}?${queueClearToken}'
           }
         ],
         llmSecret
@@ -276,6 +343,10 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = {
               {
                 name: 'WORKER_EXIT_WHEN_IDLE'
                 value: 'true'
+              }
+              {
+                name: 'PROCESSING_QUEUE_URL'
+                secretRef: 'processing-queue-url'
               }
               {
                 name: 'HF_HOME'
@@ -345,43 +416,9 @@ resource workerJob 'Microsoft.App/jobs@2024-03-01' = {
   }
 }
 
-resource jobStarterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
-  name: guid(resourceGroup().id, 'lecturerecall-worker-job-starter')
-  properties: {
-    roleName: 'LectureRecall worker job starter (${resourceGroup().name})'
-    description: 'Read and start Container Apps jobs. Cannot read their secrets or change them.'
-    type: 'CustomRole'
-    permissions: [
-      {
-        actions: [
-          'Microsoft.App/jobs/read'
-          'Microsoft.App/jobs/start/action'
-        ]
-        notActions: []
-      }
-    ]
-    assignableScopes: [
-      resourceGroup().id
-    ]
-  }
-}
-
-resource webAppCanStartWorker 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(workerJob.id, webApp.id, jobStarterRole.id)
-  scope: workerJob
-  properties: {
-    roleDefinitionId: jobStarterRole.id
-    principalId: webApp.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
 resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: webAppName
   location: location
-  identity: {
-    type: 'SystemAssigned'
-  }
   properties: {
     environmentId: environment.id
     workloadProfileName: 'Consumption'
@@ -409,6 +446,10 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'google-client-secret'
           value: googleClientSecret
+        }
+        {
+          name: 'processing-queue-url'
+          value: '${processingMessagesUrl}?${queueAddToken}'
         }
       ])
     }
@@ -467,8 +508,8 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
               value: adminEmails
             }
             {
-              name: 'WORKER_JOB_RESOURCE_ID'
-              value: workerJob.id
+              name: 'PROCESSING_QUEUE_URL'
+              secretRef: 'processing-queue-url'
             }
             {
               name: 'HOSTNAME'

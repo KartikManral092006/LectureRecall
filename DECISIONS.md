@@ -2136,3 +2136,56 @@ indexed without anyone running a command, and students then search and ask.
 - **Trade-off:** each start pays for loading the speech and embedding models again, and a
   lecture interrupted by a crash waits until the next upload or Generate starts the job again
   (or the owner starts it by hand).
+
+## 102: The worker job is started by a storage queue message, not by the web app's identity
+
+**Phase 8.** Changes how 101 starts the job; everything else in 101 stays. Deploying 101 failed:
+Azure could not create the web app's managed identity because the university's Entra tenant has
+used up its quota of directory objects. Any identity or service principal needs one, and only a
+tenant administrator can raise the quota, so the web app cannot call Azure's management API at
+all in this tenant.
+
+- **What:** a storage queue `lecture-processing` in the storage account that already holds the
+  shares. The web app adds one message after an upload finishes or a teacher presses Generate
+  (`web/lib/processing-queue.js`). The job's trigger is `Event` with KEDA's `azure-queue` scaler:
+  every 30 seconds Container Apps reads the queue length and starts one execution when a message
+  is waiting (at most one execution at a time).
+- **The worker empties the queue** (`ai_service/processing_queue.py`) each time it finds no job to
+  claim, before it counts what is left and decides to exit. The web app adds its message only
+  after the jobs are committed, so a message that arrives after the clear also has its jobs
+  committed after it: either this run sees them, or the message stays and starts the next run.
+- **Messages live one hour.** If the worker crashes before clearing, the message stays and the
+  next poll starts the job again; the hour limit stops that from going on forever when something
+  is broken (a lecture whose run fails then waits until the next upload, Generate or manual start).
+- **Least privilege without an identity:** both apps get a `PROCESSING_QUEUE_URL` secret, the
+  queue's messages address with an account SAS limited to queue messages over https. The web
+  app's token may only add (`a`), the worker's only delete (`d`); each was checked against the
+  live queue, and neither can do the other's operation. The scaler reads the queue with the
+  storage account's connection string, a job secret like the share keys the environment already
+  holds. The tokens expire a year after the deploy that made them (`queueTokenExpiry`); any
+  later deploy makes new ones.
+- **Alternatives:** a user-assigned identity or an app registration (both are directory
+  objects, refused the same way); KEDA's PostgreSQL scaler (no queue, but it queries Neon every
+  polling interval all month, which keeps the free database awake); a scheduled job every few
+  minutes (pays for a start each time and still queries Neon); the account key in the web app
+  with request signing (more code, and a key that can do everything in the account).
+- **Trade-off:** processing starts up to one polling interval after the upload instead of at
+  once, and the storage account is polled every 30 seconds all month (queue reads, billed as
+  storage transactions). The custom role and the identity of 101 are removed.
+
+## 103: The AI image for 06eff5d and later is built on top of the 1109b2a image
+
+**Phase 8.** ACR Tasks (`az acr build`) are not offered in the Malaysia West region, and the
+owner's Mac has about 2 GB of free disk, too little for a full PyTorch image build next to the
+other images.
+
+- **What:** the pushed `lecturerecall-ai:<commit>` image starts from the registry's
+  `lecturerecall-ai:1109b2a`, installs the one new requirement (`dnspython`), and replaces
+  `/app/ai_service` with the commit's code. Every other layer (ffmpeg, CPU-only PyTorch, the other
+  requirements) is the 1109b2a build of `ai_service/Dockerfile`.
+- **Why it is safe:** `ai_service/requirements.txt` changed only by that line since 1109b2a, and
+  the image was checked by importing the worker and the API inside it.
+- **Alternative:** a full `docker build` of `ai_service/Dockerfile` (the documented way, and the
+  way back once disk allows or a requirement changes).
+- **Trade-off:** the image is not exactly what `ai_service/Dockerfile` would build today; the
+  next requirement change needs a full build.

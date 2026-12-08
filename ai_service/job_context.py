@@ -16,6 +16,10 @@ GLOSSARY_FOLDER = Path(__file__).resolve().parent.parent / "data" / "glossary"
 SECONDS_BETWEEN_LLM_CALLS = 20.0
 
 
+def leave_processing_queue_alone() -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class JobContext:
     connection: psycopg.Connection
@@ -29,6 +33,7 @@ class JobContext:
     chunk_config: ChunkConfig = DEFAULT_CHUNK_CONFIG
     llm: LLMClient | None = None
     seconds_between_llm_calls: float = SECONDS_BETWEEN_LLM_CALLS
+    clear_processing_queue: Callable[[], None] = leave_processing_queue_alone
 
 
 def require_llm(context: JobContext) -> LLMClient:

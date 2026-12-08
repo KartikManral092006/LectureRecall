@@ -12,8 +12,8 @@ import {
   finishUploadAsLecture,
   startOrResumeUpload,
 } from "./lecture-uploads.js";
-import { startProcessingJob, startProcessingWithoutFailing } from "./processing-job.js";
-import { readAdminEmails, readStorageRoot, readWorkerJobResourceId } from "./settings.js";
+import { requestLectureProcessing, startProcessingWithoutFailing } from "./processing-queue.js";
+import { readAdminEmails, readProcessingQueueUrl, readStorageRoot } from "./settings.js";
 import {
   appendToFile,
   moveWithinStorage,
@@ -24,7 +24,7 @@ import {
 
 export function startLectureProcessing() {
   return startProcessingWithoutFailing(() =>
-    startProcessingJob({ jobResourceId: readWorkerJobResourceId() }),
+    requestLectureProcessing({ queueUrl: readProcessingQueueUrl() }),
   );
 }
 

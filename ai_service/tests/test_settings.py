@@ -248,3 +248,27 @@ def test_worker_settings_refuse_exit_when_idle_when_it_is_not_true_or_false() ->
 
     with pytest.raises(SettingsError, match="WORKER_EXIT_WHEN_IDLE must be true or false"):
         load_worker_settings(environment)
+
+
+QUEUE_URL = "https://account.queue.core.windows.net/lecture-processing/messages?sv=1&sig=secret"
+
+
+def test_worker_settings_keep_the_processing_queue_address_when_it_has_a_token() -> None:
+    settings = load_worker_settings({**VALID_ENVIRONMENT, "PROCESSING_QUEUE_URL": QUEUE_URL})
+
+    assert settings.processing_queue_url == QUEUE_URL
+    assert "secret" not in repr(settings)
+
+
+def test_worker_settings_have_no_processing_queue_when_it_is_unset() -> None:
+    assert load_worker_settings(VALID_ENVIRONMENT).processing_queue_url is None
+
+
+def test_worker_settings_refuse_the_processing_queue_address_when_it_has_no_token() -> None:
+    environment = {
+        **VALID_ENVIRONMENT,
+        "PROCESSING_QUEUE_URL": "https://account.queue.core.windows.net/lecture-processing/messages",
+    }
+
+    with pytest.raises(SettingsError, match="PROCESSING_QUEUE_URL must be a queue messages"):
+        load_worker_settings(environment)

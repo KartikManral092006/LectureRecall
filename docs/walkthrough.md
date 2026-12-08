@@ -802,11 +802,16 @@ phone browser --https--> web app (Container Apps, scales to zero)
                                   ├──> Neon PostgreSQL
                                   └──> /app/models = Azure Files share "models", read-only
 
-web app, when an upload finishes or a teacher presses Generate (DECISIONS 101)
-  -> token from its managed identity (IDENTITY_ENDPOINT)
-  -> POST management.azure.com/.../jobs/lecturerecall-worker/start
+web app, after the jobs are committed for an upload or a Generate (DECISIONS 101, 102)
+  -> POST <account>.queue.core.windows.net/lecture-processing/messages?<add-only SAS>
+       one message that lives an hour
+Container Apps polls the queue every 30 s (KEDA azure-queue scaler, connection string secret)
+  -> a message is waiting and no execution runs: start one execution of
        worker job (2 vCPU, 4 GiB, WORKER_EXIT_WHEN_IDLE=true, both shares mounted)
-         takes jobs until none of its kinds is queued, then exits
+         takes jobs; when none can be claimed:
+           DELETE .../lecture-processing/messages?<delete-only SAS>   (clears the queue)
+           counts queued jobs and running jobs with a missed heartbeat
+           none left -> exit; otherwise wait and take jobs again
 
 owner's Mac (optional, the older way)
   npm run import-lecture (DATABASE_URL = Neon) -> storage/ on the Mac + lecture row and job in Neon

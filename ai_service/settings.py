@@ -1,5 +1,6 @@
 import ipaddress
 import os
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
@@ -40,6 +41,7 @@ class WorkerSettings:
     llm: LLMSettings | None = None
     database_dns_server: str | None = None
     exit_when_idle: bool = False
+    processing_queue_url: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -204,6 +206,28 @@ def read_exit_when_idle(environment: Mapping[str, str]) -> bool:
     raise SettingsError(f"WORKER_EXIT_WHEN_IDLE must be true or false. Got: {raw_value}")
 
 
+def is_queue_messages_address(value: str) -> bool:
+    address = urllib.parse.urlsplit(value)
+    return (
+        address.scheme == "https"
+        and bool(address.netloc)
+        and address.path.endswith("/messages")
+        and bool(address.query)
+    )
+
+
+def read_processing_queue_url(environment: Mapping[str, str]) -> str | None:
+    raw_value = environment.get("PROCESSING_QUEUE_URL", "").strip()
+    if not raw_value or raw_value.startswith(PLACEHOLDER_PREFIX):
+        return None
+    if not is_queue_messages_address(raw_value):
+        raise SettingsError(
+            "PROCESSING_QUEUE_URL must be a queue messages address with a SAS token, like "
+            "https://<account>.queue.core.windows.net/<queue>/messages?sv=..."
+        )
+    return raw_value
+
+
 def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerSettings:
     available_llm = read_llm_settings(environment)
     job_kinds = read_worker_job_kinds(environment, available_llm)
@@ -216,6 +240,7 @@ def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerS
         llm=worker_llm_settings(job_kinds, available_llm),
         database_dns_server=read_database_dns_server(environment),
         exit_when_idle=read_exit_when_idle(environment),
+        processing_queue_url=read_processing_queue_url(environment),
     )
 
 

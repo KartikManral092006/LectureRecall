@@ -95,9 +95,17 @@ def test_run_until_stopped_returns_soon_after_stop_is_requested_while_idle(
     assert time.monotonic() - started_at < 1.0
 
 
-def exiting_context(connection: psycopg.Connection, tmp_path: Path, database_url: str):
+def exiting_context(
+    connection: psycopg.Connection,
+    tmp_path: Path,
+    database_url: str,
+    clear_processing_queue: object = None,
+):
     context = make_context(connection, tmp_path, database_url=database_url)
-    return replace(context, settings=replace(context.settings, exit_when_idle=True))
+    context = replace(context, settings=replace(context.settings, exit_when_idle=True))
+    if clear_processing_queue is None:
+        return context
+    return replace(context, clear_processing_queue=clear_processing_queue)
 
 
 def test_run_until_stopped_exits_after_the_last_job_when_exit_when_idle_is_set(
@@ -127,3 +135,37 @@ def test_run_until_stopped_waits_for_a_retry_when_exit_when_idle_is_set(
 
     safety_stop.cancel()
     assert job_row(connection, job_id)["status"] == "done"
+
+
+def test_run_until_stopped_clears_the_processing_queue_before_exiting_when_idle(
+    connection: psycopg.Connection, database_url: str, tmp_path: Path, lecture_id: int
+) -> None:
+    create_job(connection, lecture_id)
+    jobs_left_when_cleared = []
+
+    def record_jobs_left() -> None:
+        count = connection.execute(
+            "SELECT count(*) FROM jobs WHERE status IN ('queued', 'running')"
+        ).fetchone()[0]
+        jobs_left_when_cleared.append(count)
+
+    context = exiting_context(connection, tmp_path, database_url, record_jobs_left)
+
+    run_until_stopped(context, idle_wait_seconds=0.1)
+
+    assert jobs_left_when_cleared == [0]
+
+
+def test_run_until_stopped_leaves_the_processing_queue_alone_when_not_exiting_when_idle(
+    connection: psycopg.Connection, tmp_path: Path
+) -> None:
+    clear_calls = []
+    context = replace(
+        make_context(connection, tmp_path),
+        clear_processing_queue=lambda: clear_calls.append(True),
+    )
+    threading.Timer(0.2, context.stop_requested.set).start()
+
+    run_until_stopped(context, idle_wait_seconds=0.05)
+
+    assert clear_calls == []
