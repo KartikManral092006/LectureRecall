@@ -215,3 +215,22 @@ def test_worker_settings_refuse_an_unknown_job_kind() -> None:
 
     with pytest.raises(SettingsError, match="WORKER_JOB_KINDS must list some of"):
         load_worker_settings(environment)
+
+
+def test_worker_settings_have_no_dns_server_when_it_is_not_set() -> None:
+    settings = load_worker_settings(VALID_ENVIRONMENT)
+
+    assert settings.database_dns_server is None
+
+
+def test_worker_settings_keep_the_dns_server_when_it_is_an_ip_address() -> None:
+    settings = load_worker_settings({**VALID_ENVIRONMENT, "DATABASE_DNS_SERVER": " 1.1.1.1 "})
+
+    assert settings.database_dns_server == "1.1.1.1"
+
+
+def test_worker_settings_refuse_the_dns_server_when_it_is_a_name() -> None:
+    environment = {**VALID_ENVIRONMENT, "DATABASE_DNS_SERVER": "one.one.one.one"}
+
+    with pytest.raises(SettingsError, match="DATABASE_DNS_SERVER must be the IP address"):
+        load_worker_settings(environment)

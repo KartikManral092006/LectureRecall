@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  UPLOAD_ENDED_MESSAGE,
   NOT_A_TEACHER_TO_UPLOAD_MESSAGE,
   NOT_A_VIDEO_MESSAGE,
   UPLOAD_INCOMPLETE_MESSAGE,
@@ -264,5 +265,29 @@ test("respondToCancelUpload deletes the row and the partial file when a teacher 
 
   assert.equal(response.status, 204);
   assert.deepEqual(store.deleted, [20]);
+  assert.equal(await readFileSize(path.join(storageRoot, "uploads/upload-20.partial")), null);
+});
+
+test("respondToUploadPiece deletes the piece when the upload ended while it arrived", async (t) => {
+  const storageRoot = await makeStorage(t);
+  const store = fakeStore(savedUpload(24));
+  const lookUpUpload = store.findUploadForTeacher;
+  let lookups = 0;
+  store.findUploadForTeacher = async (userId, uploadId) => {
+    lookups += 1;
+    return lookups === 1 ? lookUpUpload(userId, uploadId) : null;
+  };
+
+  const response = await respondToUploadPiece({
+    rawUploadId: "20",
+    request: pieceRequest(0, mp4Start),
+    getCurrentUser: async () => teacher,
+    store,
+    files,
+    storageRoot,
+  });
+
+  assert.equal(response.status, 410);
+  assert.deepEqual(await response.json(), { error: UPLOAD_ENDED_MESSAGE });
   assert.equal(await readFileSize(path.join(storageRoot, "uploads/upload-20.partial")), null);
 });

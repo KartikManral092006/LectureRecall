@@ -236,6 +236,7 @@ docker-compose.yml overrides `DATABASE_URL` and `STORAGE_ROOT` for the container
 | `STORAGE_ROOT`               | all                | folder holding videos and audio             |
 | `ASR_MODEL`                  | worker             | faster-whisper model name (Phase 2A)        |
 | `WORKER_JOB_KINDS`           | worker             | optional job kinds limit (DECISIONS 027, 079) |
+| `DATABASE_DNS_SERVER`        | worker             | optional DNS server IP for the database host (DECISIONS 099) |
 | `EMBEDDING_MODEL`            | api, worker        | sentence-transformers model (Phase 3A)      |
 | `RERANKER_MODEL`             | api                | cross-encoder model (Phase 3A)              |
 | `LLM_API_KEY`, `LLM_MODEL`   | api, worker, training, eval | optional key (none: answers are search results only, DECISIONS 063; the worker skips notes and quizzes, 079) and model |

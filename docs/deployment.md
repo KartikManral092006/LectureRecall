@@ -191,6 +191,19 @@ read -rs NEON_WORKER_URL
 DATABASE_URL="$NEON_WORKER_URL" python -m ai_service.worker
 ```
 
+If the worker stops with `failed to resolve host '...neon.tech'`, your network's DNS server
+refuses Neon's names (some home routers do). Start it like this instead:
+
+```bash
+DATABASE_DNS_SERVER=1.1.1.1 DATABASE_URL="$NEON_WORKER_URL" python -m ai_service.worker
+```
+
+The worker then looks up the database host with that server and connects to the address it
+returns, still checking Neon's certificate against the host name (DECISIONS 099). Keep the
+setting on this command line, not in `.env`: a public DNS server cannot look up `localhost` for
+the local database. Other commands are not affected; changing the Mac's DNS server in System
+Settings fixes them all.
+
 Stop the worker when it has nothing to do: while it runs it checks for jobs every 5 seconds,
 which keeps the Neon database awake and uses its monthly compute hours. Long lectures can still be
 transcribed in a GPU notebook and imported with `python -m ai_service.import_transcript`, with the

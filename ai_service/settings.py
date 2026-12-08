@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ class WorkerSettings:
     asr_model: str | None
     embedding: EmbeddingSettings | None
     llm: LLMSettings | None = None
+    database_dns_server: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,19 @@ def worker_llm_settings(job_kinds: tuple[str, ...], llm: LLMSettings | None) -> 
     return llm
 
 
+def read_database_dns_server(environment: Mapping[str, str]) -> str | None:
+    raw_value = environment.get("DATABASE_DNS_SERVER", "").strip()
+    if not raw_value:
+        return None
+    try:
+        return str(ipaddress.ip_address(raw_value))
+    except ValueError as error:
+        raise SettingsError(
+            f"DATABASE_DNS_SERVER must be the IP address of a DNS server, like 1.1.1.1. "
+            f"Got: {raw_value}"
+        ) from error
+
+
 def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerSettings:
     available_llm = read_llm_settings(environment)
     job_kinds = read_worker_job_kinds(environment, available_llm)
@@ -189,6 +204,7 @@ def load_worker_settings(environment: Mapping[str, str] = os.environ) -> WorkerS
         asr_model=read_asr_model(environment, job_kinds),
         embedding=read_worker_embedding_settings(environment, job_kinds),
         llm=worker_llm_settings(job_kinds, available_llm),
+        database_dns_server=read_database_dns_server(environment),
     )
 
 

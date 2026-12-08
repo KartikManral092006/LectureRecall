@@ -26,6 +26,8 @@ export const UPLOAD_NOT_AVAILABLE_MESSAGE =
   "This upload does not exist, or you are not a teacher of its course.";
 export const UPLOAD_INCOMPLETE_MESSAGE =
   "The upload is not complete yet. Choose the same file again to continue it.";
+export const UPLOAD_ENDED_MESSAGE =
+  "This upload was cancelled or replaced by another one while this piece arrived.";
 export const NOT_A_VIDEO_MESSAGE =
   "This file does not look like an .mp4 or .webm video. Cancel the upload and choose another file.";
 
@@ -93,7 +95,7 @@ async function findTeacherUpload(rawUploadId, { getCurrentUser, store }) {
   if (upload === null) {
     return { found: false, response: errorResponse(UPLOAD_NOT_AVAILABLE_MESSAGE, 403) };
   }
-  return { found: true, upload };
+  return { found: true, upload, user };
 }
 
 function declaredPieceBytes(request) {
@@ -131,7 +133,12 @@ export async function respondToUploadPiece({
       400,
     );
   }
-  await files.appendToFile(partialFilePath(storageRoot, upload.id), piece);
+  const partialPath = partialFilePath(storageRoot, upload.id);
+  await files.appendToFile(partialPath, piece);
+  if ((await store.findUploadForTeacher(lookup.user.id, upload.id)) === null) {
+    await files.removeStoredFile(partialPath);
+    return errorResponse(UPLOAD_ENDED_MESSAGE, 410);
+  }
   return jsonResponse({ receivedBytes: receivedBytes + piece.length }, 200);
 }
 

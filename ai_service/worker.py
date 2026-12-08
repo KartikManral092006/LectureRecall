@@ -1,12 +1,14 @@
 import logging
 import signal
 import threading
+from dataclasses import replace
 from functools import lru_cache
 
 import psycopg
 from faster_whisper import WhisperModel
 
 from ai_service.chunk_and_embed_job import run_chunk_and_embed
+from ai_service.database_address import pin_database_address
 from ai_service.embeddings import EmbeddingModel
 from ai_service.extract_audio_job import run_extract_audio
 from ai_service.generate_notes_job import run_generate_notes
@@ -23,7 +25,7 @@ from ai_service.job_queue import (
 from ai_service.llm import llm_client_for
 from ai_service.programs import run_program
 from ai_service.search_models import load_embedding_model
-from ai_service.settings import load_worker_settings
+from ai_service.settings import WorkerSettings, load_worker_settings
 from ai_service.transcribe_job import run_transcribe
 from ai_service.transcription import StopRequestedError, load_whisper_model
 
@@ -108,9 +110,17 @@ def run_until_stopped(context: JobContext, idle_wait_seconds: float = IDLE_WAIT_
         run_job(context, job)
 
 
+def with_pinned_database_address(settings: WorkerSettings) -> WorkerSettings:
+    if settings.database_dns_server is None:
+        return settings
+    database_url = pin_database_address(settings.database_url, settings.database_dns_server)
+    logger.info("looked up the database host with DNS server %s", settings.database_dns_server)
+    return replace(settings, database_url=database_url)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
-    settings = load_worker_settings()
+    settings = with_pinned_database_address(load_worker_settings())
     stop_requested = threading.Event()
     stop_on_termination_signals(stop_requested)
     with psycopg.connect(settings.database_url, autocommit=True) as connection:

@@ -1,9 +1,9 @@
-import { createReadStream } from "node:fs";
-import { Readable } from "node:stream";
+import { open } from "node:fs/promises";
 import { parseRangeHeader } from "./byte-range.js";
 import { readFileSize } from "./storage.js";
 
 export const FILE_MISSING_MESSAGE = "The video file is missing from storage.";
+export const READ_PIECE_BYTES = 256 * 1024;
 
 const COMMON_HEADERS = {
   "Accept-Ranges": "bytes",
@@ -22,6 +22,37 @@ function unsatisfiableRangeResponse(fileSize) {
   return new Response(null, {
     status: 416,
     headers: { ...COMMON_HEADERS, "Content-Range": `bytes */${fileSize}` },
+  });
+}
+
+export function streamFileRange(absolutePath, start, end) {
+  let file = null;
+  let position = start;
+  async function closeFile() {
+    const openFile = file;
+    file = null;
+    await openFile?.close();
+  }
+  return new ReadableStream({
+    async start() {
+      file = await open(absolutePath, "r");
+    },
+    async pull(controller) {
+      const length = Math.min(READ_PIECE_BYTES, end - position + 1);
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await file.read(buffer, 0, length, position);
+      position += bytesRead;
+      if (bytesRead > 0) {
+        controller.enqueue(new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead));
+      }
+      if (bytesRead === 0 || position > end) {
+        await closeFile();
+        controller.close();
+      }
+    },
+    async cancel() {
+      await closeFile();
+    },
   });
 }
 
@@ -44,6 +75,6 @@ export async function createFileResponse({ absolutePath, contentType, rangeHeade
     headers["Content-Range"] = `bytes ${start}-${end}/${fileSize}`;
   }
   const sendBody = includeBody && fileSize > 0;
-  const body = sendBody ? Readable.toWeb(createReadStream(absolutePath, { start, end })) : null;
+  const body = sendBody ? streamFileRange(absolutePath, start, end) : null;
   return new Response(body, { status, headers });
 }

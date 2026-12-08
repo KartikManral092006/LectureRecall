@@ -2058,3 +2058,50 @@ worker on Azure as well).
   could overwrite a video; paths are built only from the course code and the lecture number, both
   validated, and `resolveStoragePath` refuses anything outside storage. Lectures still wait for
   the owner to run the worker.
+
+## 099: The worker can look up the database host with a chosen DNS server
+
+**Phase 8.** The owner's home router refuses DNS lookups for `*.neon.tech` (it answers
+REFUSED, while 1.1.1.1 answers), so the worker on the Mac could not reach Neon. The owner asked
+for a workaround in the worker.
+
+- **What:** an optional setting `DATABASE_DNS_SERVER` (an IP address). When it is set, the
+  worker looks up the host name in `DATABASE_URL` with that server (dnspython, a new pinned
+  dependency) and adds `hostaddr=<address>` to the connection string
+  (`ai_service/database_address.py`). libpq then connects to that address but still uses the host
+  name for TLS: the name sent to the server (Neon routes on it) and the `verify-full` certificate
+  check. Checked against Neon on 2026-12-08: without the setting the connection failed with
+  "failed to resolve host"; with `1.1.1.1` it connected with TLS.
+- **When:** once, when the worker starts. If Neon's address changed while it runs, restarting the
+  worker looks it up again.
+- **Alternatives:** changing the Mac's DNS server (fixes every program, but is a setting outside
+  the repository and the owner's choice); a hand-written DNS query (no dependency, more code to
+  explain); DNS over HTTPS with urllib (sends the host name to a web service, and the host's
+  certificate store has failed before); writing the IP into `DATABASE_URL` by hand (breaks the
+  TLS name check and Neon's routing).
+- **Trade-off:** one more dependency, and only the worker uses it; the npm scripts, the
+  transcript import and the evaluations still use the system's DNS.
+
+## 100: Video files are read on demand, and late upload pieces are removed
+
+**Phase 8.** Two problems seen on the pilot on 2026-12-08, after the first upload in the website.
+
+- **Video stream.** The web app's log showed `uncaughtException: TypeError [ERR_INVALID_STATE]:
+  Invalid state: Controller is already closed`, thrown inside Node's `Readable.toWeb` adapter
+  while the video route streamed a file: the file stream kept pushing data into a web stream that
+  had already been closed, which happens when a browser cancels a range request while seeking.
+  The route now builds the body as a `ReadableStream` that reads the next 256 KiB of the file only
+  when the response asks for it (`streamFileRange` in `web/lib/file-response.js`) and closes the
+  file when the browser cancels. Nothing is pushed after a cancel, so this error cannot happen.
+  The error could not be reproduced on demand, either locally or in the production image, with
+  40 downloads aborted through Next.js's own response piping; the change is based on the stack
+  trace in the log.
+- **Leftover upload piece.** The share held `uploads/upload-2.partial` (one 8 MiB piece) with no
+  `lecture_uploads` row. A piece that is still arriving when its upload is cancelled or replaced
+  can create the file again after it was deleted. The piece route now checks, after writing, that
+  the upload still exists; if not, it deletes the file and answers 410. Because cancelling and
+  replacing delete the row before the file, every order of events now ends without a leftover
+  file.
+- **Alternatives:** keeping `Readable.toWeb` and catching the error (it is thrown outside the
+  route, so it cannot be caught there); a periodic clean-up of `uploads/` (another moving part
+  for a case the check above closes).

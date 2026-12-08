@@ -1,6 +1,7 @@
 fastapi==0.165.2
 uvicorn==0.55.0
 psycopg[binary]==3.3.9
+dnspython==2.9.2
 faster-whisper==1.2.1
 numpy==2.4.6
 torch==2.15.0
