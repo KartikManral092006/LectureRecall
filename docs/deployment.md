@@ -226,9 +226,12 @@ Mac.
 
 ### Updating from read-only video storage
 
-Deployments made before DECISIONS 098 mounted the video share read-only. Run step 2's
-`foundation.bicep` command again (it changes only the share's access mode), add `adminEmails` to
-`apps.parameters.json`, then run step 6 again with the new image.
+Deployments made before DECISIONS 098 mounted the video share read-only, and Azure cannot change
+that in place. Run step 2's `foundation.bicep` command again: it adds a writable environment
+storage `lecturevideos` for the same share, and the videos stay where they are. Add `adminEmails`
+to `apps.parameters.json`, then run step 6 again with the new image. The old read-only entry is
+unused afterwards; remove it with
+`az containerapp env storage remove --resource-group "$RESOURCE_GROUP" --name lecturerecall --storage-name lectures`.
 
 ## Checking it
 

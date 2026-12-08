@@ -333,7 +333,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'lectures'
           storageType: 'AzureFile'
-          storageName: 'lectures'
+          storageName: 'lecturevideos'
           mountOptions: 'uid=1000,gid=1000'
         }
       ]

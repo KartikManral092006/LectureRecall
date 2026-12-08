@@ -2040,6 +2040,9 @@ worker on Azure as well).
   lecturer's permission in docs/permissions.md.
 - **Writable video share.** The web app now mounts the lecture share read and write, with
   `uid=1000,gid=1000` so the container's `node` user owns the files. ai_api does not mount it.
+  Azure refuses to change the access mode of an existing environment storage, so the writable
+  mount is a new environment storage `lecturevideos` for the same `lectures` share; the old
+  read-only `lectures` entry is no longer used.
 - **Processing stays on the Mac.** Uploaded lectures show "Waiting to be processed" until the
   owner downloads the new videos (`npm run list-missing-videos` lists them) and runs the worker,
   as in 093. Students can watch an uploaded lecture straight away.

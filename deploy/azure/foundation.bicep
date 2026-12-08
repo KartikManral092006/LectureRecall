@@ -66,7 +66,7 @@ resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
 
 resource lectureStorage 'Microsoft.App/managedEnvironments/storages@2026-07-01' = {
   parent: environment
-  name: 'lectures'
+  name: 'lecturevideos'
   properties: {
     azureFile: {
       accountName: storageAccount.name
